@@ -10,6 +10,7 @@
   const L = 105, WD = 68, DT = 0.5, TPM = 60 / DT, G = 3.66;
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
   const sig = (z) => 1 / (1 + Math.exp(-z));
+  const POSS = 0.012; // цінність володіння м'ячем (у тих самих одиницях, що й threat)
   const SENS = 0.24; // наскільки різниця в атрибутах впливає на кожну дію (решту робить кількість дій за матч)
   const dbg = (k, n = 1) => { if (FM.simStats) FM.simStats[k] = (FM.simStats[k] || 0) + n; }; // калібрування
 
@@ -37,7 +38,7 @@
     const { sides, R } = ctx;
     // атрибут з урахуванням форми гравця (свіжість, настрій, позиція, тактика), стиснутий до середнього
     const at = (x, k, fb) => { const raw = x.p.attrs[k] ?? (x._xa && x._xa[k] != null ? x._xa[k] : fb != null ? fb : 10); return 10 + (raw * (x._m ?? 1) - 10) * SENS; };
-    const XA = ['acc', 'ant', 'cmp', 'fir', 'jum', 'cnt', 'fla', 'vis']; // похідні атрибути (js/attrs.js), рахуються раз на хвилину
+    const XA = ['acc', 'ant', 'cmp', 'fir', 'jum', 'cnt', 'fla', 'vis', 'agg']; // похідні атрибути (js/attrs.js), рахуються раз на хвилину
     const [H, A] = sides;
     // перетворення координат: команда k бачить поле зі своїх воріт (u вздовж, v поперек)
     const X = (k, u) => (k === 0 ? u : L - u), Y = (k, v) => (k === 0 ? v : WD - v);
@@ -147,6 +148,7 @@
         return [X(t.k, Math.max(0.4, d * Math.cos(ang))), Y(t.k, WD / 2 + d * Math.sin(ang))];
       }
       let a = x.anc.a, b = x.anc.b;
+      const back3 = String(t.formation || '').startsWith('3-');
       const vm = VAR(x), duty = DUTY(x), pi = PI(x), ti = TI(t), fl = FLUID(t);
       const dsh = (d) => (d === 'A' ? 0.06 : d === 'D' ? -0.06 : 0);
       const dutyShift = x.slot.duty && FM.dutyOf ? dsh(duty) - dsh(FM.dutyOf({ role: r })) : 0; // лише якщо тренер змінив обов'язок
@@ -163,8 +165,13 @@
         if (r === 'ST' && v8 === 'false9') a -= 0.14;
         if (ins === 'attack' || ins === 'free') a += 0.08;
         if (ins === 'defend') a -= 0.07;
-        const back = clamp(bu - 40 + 1.5 * ment + 3 * (ti.line || 0), 12, 58);
-        const len = 47 + 1 * ment;
+        // м'яч на чужій половині: крайні захисники піднімаються до півзахисту, центральні півзахисники — ближче до штрафного
+        const prog = clamp((bu - 45) / 35, 0, 1);
+        if (r === 'FB' && !back3 && ins !== 'defend' && v8 !== 'inv') a += (duty === 'D' ? 0.04 : 0.14) * prog;
+        if (r === 'CM' || r === 'AM') a += 0.05 * prog;
+        // лінія захисту йде за атакою: м'яч біля чужого штрафного — центральні захисники біля центру поля
+        const back = clamp(bu * 0.62 + 2 + 1.5 * ment + 3 * (ti.line || 0), 12, 64);
+        const len = 46 + 1 * ment;
         let u = back + a * len;
         const w = 60 + 2 * t.passing + 6 * (ti.width || 0);
         let v = 4 + b * w + (bv - WD / 2) * 0.12;
@@ -174,8 +181,9 @@
       if (ins === 'defend') a -= 0.05;
       if (ins === 'attack') a += 0.04;
       a += dutyShift * 0.5 + (vm.deep || 0) * 0.5;
-      const back = clamp(bu - 31 + 2.5 * press + 1 * ment + 4 * (ti.line || 0) + (ti.offside && bu > 35 ? 2 : 0), 9, 47);
-      const len = 31 + 1 * ment;
+      const back = clamp(bu - 31 + 2.5 * press + 1 * ment + 4 * (ti.line || 0) + (ti.offside && bu > 35 ? 2 : 0), 7, 47);
+      // м'яч біля своїх воріт — блок стискається: півзахисники падають до захисників, усі за м'ячем
+      const len = (31 + 1 * ment) * clamp(0.72 + (bu - 22) * 0.012, 0.72, 1);
       let u = back + a * len + (r === 'ST' ? 6 + 2 * Math.max(0, ment) : 0); // нападники лишаються вище — для контратаки
       const vc = WD / 2 + (bv - WD / 2) * 0.45;
       const v = vc + (b - 0.5) * (42 - 3 * press);
@@ -217,7 +225,8 @@
         if (!attack && !ball.dead && h) {
           const gx = X(t.k, 0), gy = WD / 2;
           const cand = L1.filter((x) => x.slot.role !== 'GK' && !pressers.includes(x) && dist(x, ball) < 13 && Math.hypot(x.px - gx, x.py - gy) < Math.hypot(ball.x - gx, ball.y - gy));
-          cand.sort((p, q) => dist(p, ball) - dist(q, ball)).slice(0, 2).forEach((x) => blockers.add(x));
+          const pressGoalSide = pressers.some((p) => dist(p, ball) < 3);
+          cand.sort((p, q) => dist(p, ball) - dist(q, ball)).slice(0, pressGoalSide ? 1 : 2).forEach((x) => blockers.add(x));
         }
         // опіка: у своїй третині захисники й півзахисники тримаються ближче до суперників у своїй зоні (між ним і воротами)
         const marks = new Map();
@@ -244,12 +253,14 @@
           }
           if (ball.fl && ball.fl.to === x && !ball.dead) { moveTo(x, ball.fl.tx, ball.fl.ty, vmax(x)); continue; }
           if (ball.loose && !ball.dead && ball.loose.cands.includes(x)) { moveTo(x, ball.x, ball.y, vmax(x)); continue; }
-          if (pressers.includes(x)) { moveTo(x, pbx, pby, vmax(x) * (0.85 + 0.015 * at(x, 'wor'))); continue; }
+          if (pressers.includes(x)) { // закрити гравця: стати на відстані витягнутої ноги з боку своїх воріт
+            const gx = X(t.k, 0), gy = WD / 2, dd = Math.hypot(gx - pbx, gy - pby) || 1, k1 = Math.min(1.1, dd);
+            moveTo(x, pbx + ((gx - pbx) / dd) * k1, pby + ((gy - pby) / dd) * k1, vmax(x) * (0.85 + 0.015 * at(x, 'wor'))); continue;
+          }
           if (blockers.has(x)) {
-            if (dist(x, ball) < 3 && x.held == null) x.held = clock;
-            if (x.held != null && clock - x.held < 4 && dist(x, ball) < 4.5) { moveTo(x, pbx, pby, vmax(x) * 0.5); continue; } // тримає позицію й іде у відбір
-            if (dist(x, ball) >= 4.5) x.held = null;
-            const gx = X(t.k, 0), gy = WD / 2, dd = Math.hypot(gx - pbx, gy - pby) || 1, k2 = Math.min(dd - 1, 2.2 + (blockers.size > 1 ? 1.5 : 0) * [...blockers].indexOf(x));
+            // страхує: на кілька метрів ближче до воріт (якщо партнер уже тисне — глибше, щоб підстрахувати, коли того обіграють)
+            const covering = pressers.some((p) => dist(p, ball) < 3);
+            const gx = X(t.k, 0), gy = WD / 2, dd = Math.hypot(gx - pbx, gy - pby) || 1, k2 = Math.min(dd - 1, covering ? 4.5 : 2.2 + (blockers.size > 1 ? 1.5 : 0) * [...blockers].indexOf(x));
             moveTo(x, pbx + ((gx - pbx) / dd) * k2, pby + ((gy - pby) / dd) * k2, vmax(x) * 0.95); continue;
           }
           let [tx, ty] = base(t, x, attack || (plan && t.k === ball.team), bu(t.k), bv(t.k));
@@ -263,11 +274,19 @@
           if (attack && x.run && x.run.until > clock) { tx = X(t.k, Math.min(L - 6, U(t, x) + 7)); ty = Y(t.k, V(t, x) + x.run.dv); }
           else if (attack && !x.run && x.slot.role !== 'GK' && R.chance(runP(t, x))) x.run = { until: clock + 3 + R.next() * 2, dv: (R.next() - 0.5) * 8 };
           else if (x.run && x.run.until <= clock) x.run = null;
+          if (attack && x.slot.role !== 'GK' && !(x.run && x.run.until > clock)) { // відкритися: відійти від найближчого опікуна, щоб можна було дати пас
+            const n = nearestOpp(t, tx, ty);
+            if (n.y && n.d < 5) { const k3 = (5 - n.d) * (0.5 + 0.04 * at(x, 'otb')); tx += ((tx - n.y.px) / (n.d || 1)) * k3 * 0.6; ty += ((ty - n.y.py) / (n.d || 1)) * k3; }
+          }
           if (attack && x.slot.role !== 'GK') { // не стояти в офсайді (неуважні іноді забігають)
             const u = U(t, { px: tx, py: ty }), lim = cap - 0.8 + (at(x, 'otb') < 9 ? R.next() * 2.5 : R.next() * 0.8);
             if (u > lim) tx = X(t.k, lim);
           }
-          const urgent = ball.dead ? 0.75 : attack ? 0.72 : 0.85;
+          // далеко від свого місця — біжить щодуху (повернення в оборону, підключення до атаки), поруч — підтюпцем
+          const far = Math.hypot(tx - x.px, ty - x.py);
+          const behind = !attack && !ball.dead && (t.k === 0 ? x.px > ball.x + 2 : x.px < ball.x - 2); // опинився перед м'ячем, коли суперник атакує
+          let urgent = ball.dead ? 0.75 : attack ? (far > 10 ? 0.9 : far > 4 ? 0.78 : 0.65) : far > 8 || behind ? 0.97 : 0.85;
+          if (!attack && behind) urgent *= 0.9 + 0.01 * at(x, 'wor'); // працездатність: хто повертається, а хто — ні
           moveTo(x, clamp(tx, 0.5, L - 0.5), clamp(ty, 0.5, WD - 0.5), vmax(x) * urgent);
         }
       }
@@ -317,6 +336,8 @@
       const opts = [];
       const ti = TI(t), pi = PI(x), vm = VAR(x);
       const lossCost = (u, v) => 0.7 * threat(L - u, WD - v) * (ti.possession ? 1.4 : 1) * (vm.safe ? 1.3 : 1);
+      // цінність самого володіння: втрачений м'яч — це ще й утрачена атака (гра на утримання цінує м'яч більше)
+      const KP = POSS * (ti.possession ? 1.4 : 1) * (vm.safe ? 1.2 : 1) * (t.passing < 0 ? 1.15 : t.passing > 0 ? 0.85 : 1);
       const counterOn = ti.counter && pst && pst.k === t.k && clock - pst.c < 7; // щойно відібрали — швидко вперед
       // передачі
       for (const y of live(t)) {
@@ -324,7 +345,7 @@
         if (y.slot.role === 'GK' && !(u0 < 30 && nr.d < 6)) continue;
         const through = y.run && y.run.until > clock && U(t, y) > u0 - 5;
         let tu = U(t, y), tv = V(t, y);
-        if (through) tu = Math.min(L - 4, tu + 5 + at(y, 'pac') * 0.25);
+        if (through) tu = Math.min(L - 9, tu + 5 + at(y, 'pac') * 0.25); // пас на хід — у простір перед штрафним або в нього, а не на лінію воріт
         const d = Math.hypot(tu - u0, tv - v0);
         if (d < 5 || d > 62) continue;
         const aerial = d > 34 || (t.passing > 0 && d > 26 && R.chance(0.5));
@@ -338,7 +359,7 @@
         if (ctx.rain && !aerial && d < 25) pCtl -= 0.02;
         pCtl = clamp(pCtl, 0.35, 0.99);
         const pS = (1 - pInt) * pCtl;
-        let val = pS * threat(tu, tv) - (1 - pS) * lossCost((u0 + tu) / 2, (v0 + tv) / 2);
+        let val = pS * (threat(tu, tv) + KP) - (1 - pS) * lossCost((u0 + tu) / 2, (v0 + tv) / 2);
         if (t.passing > 0 && d > 24 && tu > u0 + 8) val *= 1.3;
         if (t.passing < 0 && d < 20) val *= 1.12;
         if (through) val *= 1.1 * (vm.assist || 1);
@@ -361,15 +382,22 @@
           const y = n2.d < nr.d ? n2.y : nr.y;
           // хто з суперників устигне перекрити шлях (повільний «пас самому собі»)
           const ir = interceptRisk(t, x.px, x.py, X(k, tu), Y(k, tv), vmax(x) * 0.78, false);
+          let dare = false;
           const beatOf = (y) => sig(0.2 * (at(x, 'dri') + at(x, 'pac') * 0.3 - (at(y, 'tac') + at(y, 'pac') * 0.3)) + 0.2);
           let pS = 1 - ir.p * 0.5;
           for (const c of ir.cands) pS *= 1 - c.r * (1 - beatOf(c.y)) * 0.9;
-          if (contest < 2.5 && y) pS *= 1 - 0.3 * (1 - beatOf(y));
+          // хто стоїть попереду на шляху (до 4 м) — його доведеться обводити
+          for (const z of live(o)) {
+            if (z.slot.role === 'GK') continue;
+            const zu = U(o, z), zv = V(o, z), zu2 = L - zu, zv2 = WD - zv; // у координатах t
+            const ahead = (zu2 - u0) * Math.cos(ang) + (zv2 - v0) * Math.sin(ang), side = Math.abs(-(zu2 - u0) * Math.sin(ang) + (zv2 - v0) * Math.cos(ang));
+            if (ahead > -0.5 && ahead < 5 && side < 2.5) { pS *= 1 - (1 - beatOf(z)) * (ahead < 3 ? 0.95 : 0.6); if (ahead < 3) dare = true; }
+          }
           if (x.p.traits && x.p.traits.includes('dribbler')) pS = Math.min(0.98, pS + 0.05);
           pS = clamp(pS, 0.2, 0.98);
-          const val2 = 0.85 * pS * threat(tu, tv) - (1 - pS) * lossCost(u0, v0);
+          const val2 = 0.85 * pS * (threat(tu, tv) + KP) - (1 - pS) * lossCost(u0, v0);
           const dk = (pi.dribble > 0 ? 1.3 : pi.dribble < 0 ? 0.65 : 1) * (ti.discipline > 0 ? 1.1 : ti.discipline < 0 ? 0.9 : 1) * (vm.safe ? 0.7 : 1);
-          if (!best || val2 * dk > best.val) best = { kind: 'carry', tx: X(k, tu), ty: Y(k, tv), pS, val: val2 * dk, contest };
+          if (!best || val2 * dk > best.val) best = { kind: 'carry', tx: X(k, tu), ty: Y(k, tv), pS, val: val2 * dk, contest, dare };
         }
         opts.push(best);
       }
@@ -383,7 +411,7 @@
         const vm = (FM.VARIANTS[x.slot.role] && FM.VARIANTS[x.slot.role][x.slot.variant]) || null;
         if (vm && vm.shoot) val *= vm.shoot;
         const longShot = x.p.traits && x.p.traits.includes('shootsLong');
-        if (q > 0.035 || (q > 0.018 && R.chance(longShot ? 0.6 : 0.3))) opts.push({ kind: 'shot', q, val: val * (dGoal > 16 ? 1.45 : 0.85) });
+        if (q > 0.05 || (q > 0.025 && R.chance(longShot ? 0.5 : 0.2))) opts.push({ kind: 'shot', q, val: val * (dGoal > 16 ? 1.15 : 0.85) });
       }
       // навіс
       if (u0 > L - 33 && (v0 < 17 || v0 > WD - 17)) {
@@ -411,7 +439,19 @@
       const skill = (far ? at(x, 'lon', x.p.attrs.fin) * 0.6 + at(x, 'fin') * 0.4 : at(x, 'fin')) * 0.7 + at(x, 'cmp', x.p.attrs.dec) * 0.3; // холоднокровність
       const gq = gk ? at(gk, 'ref') * 0.4 + at(gk, 'one') * 0.3 + at(gk, 'pos') * 0.3 : 7;
       const ff = Math.pow(clamp(skill / gq, 0.55, 1.6), 0.85);
-      const pm = 0.5 + 0.5 * clamp(press / 4, 0, 1);
+      let pm = 0.5 + 0.5 * clamp(press / 4, 0, 1);
+      if (!header) { // захисники на лінії удару (між м'ячем і воротами) закривають кут
+        const gx = L, gy = WD / 2, dx = gx - u, dy = gy - v, ll = Math.hypot(dx, dy) || 1;
+        let n = 0;
+        for (const y of live(o)) {
+          if (y.slot.role === 'GK') continue;
+          const yu = L - U(o, y), yv = WD - V(o, y), s2 = ((yu - u) * dx + (yv - v) * dy) / (ll * ll);
+          if (s2 <= 0.02 || s2 >= 1) continue;
+          const off = Math.abs(-(yu - u) * dy + (yv - v) * dx) / ll; // відстань до лінії удару
+          if (off < 1.2 + s2 * 2.5) n++;
+        }
+        pm *= Math.pow(0.8, Math.min(4, n));
+      }
       const hq = header ? 0.55 * clamp(at(x, 'hea') / 11, 0.7, 1.3) : 1;
       return clamp(xg0(u, v) * ff * pm * hq * ctx.qk, 0.004, 0.95);
     }
@@ -420,7 +460,7 @@
     let pst = null;
     function give(x, t) {
       if (!pst || pst.k !== t.k) { pst = { k: t.k, c: clock, u: U(t, x) }; dbg('poss'); dbg(U(t, x) < 35 ? 'possOwn3' : U(t, x) < 70 ? 'possMid3' : 'possAtt3'); }
-      ball.hold = x; ball.team = t.k; ball.fl = null; ball.loose = null;
+      ball.hold = x; ball.team = t.k; ball.fl = null; ball.loose = null; x._beat = 0;
       ball.x = x.px; ball.y = x.py;
       const tempo = TI(t).tempo || 0, ck = TI(t).counter && pst && pst.k === t.k && clock - pst.c < 6 ? 0.7 : 1;
       x.decAt = clock + Math.max(DT, (0.6 + (14 - at(x, 'tec', x.p.attrs.dri)) * 0.04 + R.next() * 0.9) * (tempo > 0 ? 0.72 : tempo < 0 ? 1.35 : 1) * ck);
@@ -725,7 +765,7 @@
         return shoot(t, x, op, kind, kind === 'solo' ? null : as);
       }
       if (op.kind === 'carry') {
-        x.carry = { tx: op.tx, ty: op.ty, pS: op.pS };
+        x.carry = { tx: op.tx, ty: op.ty, pS: op.pS, dare: op.dare }; // dare — свідомо йде на захисника
         x.decAt = clock + 1 + R.next();
         return;
       }
@@ -783,18 +823,30 @@
       const tm = ctx.team(o);
       const facing = Math.abs(y.px - gxo) < Math.abs(x.px - gxo);
       if (!facing && !R.chance(0.1)) return false;
+      const hard0 = o.oppi && o.oppi.tackle === 'hard' ? 1 : o.oppi && o.oppi.tackle === 'soft' ? -1 : 0;
+      // захисник не кидається у відбір щоразу, коли поруч: здебільшого стримує, перекриває шлях і чекає помилки
+      const uD = U(t, x), danger = uD > L - 26 && Math.abs(V(t, x) - WD / 2) < 24; // біля своїх воріт захисники рішучіші
+      const nReady = ready.filter((z) => Math.hypot(z.px - x.px, z.py - x.py) < 2.1).length;
+      const pTry = clamp(0.05 * (1 + (at(y, 'agg', y.p.attrs.tac) - 10) * 0.06) * (hard0 > 0 ? 1.35 : hard0 < 0 ? 0.7 : 1) * ((PI(y).tackle || 0) > 0 ? 1.3 : (PI(y).tackle || 0) < 0 ? 0.7 : 1)
+        * (y.p.traits && y.p.traits.includes('tackler') ? 1.2 : 1) * (danger ? 1.8 : 1) * (x.carry ? 1.25 : 1), 0.02, 0.3);
+      const pAny = 1 - Math.pow(1 - pTry, Math.min(3, nReady)); // кілька суперників поруч — хтось та й піде у відбір
+      // гравець веде м'яч прямо на захисника — це спроба обведення, боротьби не уникнути
+      const dy0 = Math.hypot(y.px - x.px, y.py - x.py), dc0 = x.carry ? Math.hypot(x.carry.tx - x.px, x.carry.ty - x.py) || 1 : 1;
+      const takeOn = x.carry && dy0 < 1.7 && ((x.carry.tx - x.px) * (y.px - x.px) + (x.carry.ty - x.py) * (y.py - x.py)) / (dc0 * (dy0 || 1)) > 0.6;
+      if (!takeOn && !R.chance(pAny)) return false;
       y.cool = clock + 3.5;
       dbg('duel');
       const tacE = (at(y, 'tac') + at(y, 'str') * 0.25 + at(y, 'pos') * 0.2) * (tm.def || 1);
       const driE = at(x, 'dri') + at(x, 'str') * 0.25 + at(x, 'tec', x.p.attrs.dri) * 0.2;
       const hard = o.oppi && o.oppi.tackle === 'hard' ? 1 : o.oppi && o.oppi.tackle === 'soft' ? -1 : 0;
-      const cover = live(o).filter((z) => z !== y && z.slot.role !== 'GK' && Math.hypot(z.px - x.px, z.py - x.py) < 6).length; // підстраховка партнерів
+      const cover = live(o).filter((z) => z !== y && z.slot.role !== 'GK' && Math.hypot(z.px - x.px, z.py - x.py) < 7).length; // підстраховка партнерів
       const piT = PI(y).tackle || 0;
-      const pWin = clamp(0.5 + 0.028 * (tacE - driE) + 0.05 * hard + 0.07 * Math.min(3, cover) + 0.035 * piT, 0.15, 0.9);
+      // кожен наступний обіграний поспіль дається важче: команда вже підтягнулась, гравець втрачає швидкість і рівновагу
+      const pWin = clamp(0.52 + 0.028 * (tacE - driE) + 0.05 * hard + 0.09 * Math.min(3, cover) + 0.035 * piT + 0.08 * Math.min(3, x._beat || 0), 0.15, 0.92);
       const won = R.chance(pWin);
       if (won && R.chance(0.15)) act2(y, 'slide', 0, 1);
       const pf = perf(o, y);
-      const foulP = 0.018 * (piT > 0 ? 1.4 : piT < 0 ? 0.6 : 1) * (TI(o).discipline > 0 ? 1.15 : TI(o).discipline < 0 ? 0.85 : 1) * (hard > 0 ? 1.45 : hard < 0 ? 0.65 : 1) * (tm.cards || 1) * (ctx.derby ? 1.25 : 1)
+      const foulP = 0.11 * (piT > 0 ? 1.4 : piT < 0 ? 0.6 : 1) * (TI(o).discipline > 0 ? 1.15 : TI(o).discipline < 0 ? 0.85 : 1) * (hard > 0 ? 1.45 : hard < 0 ? 0.65 : 1) * (tm.cards || 1) * (ctx.derby ? 1.25 : 1)
         * (((FM.VARIANTS[y.slot.role] || {})[y.slot.variant] || {}).cards || 1) * (y.p.traits && y.p.traits.includes('tackler') ? 1.25 : 1) * (won ? 0.6 : 1.5) * (y.yellow ? 0.6 : 1);
       const uA = U(t, x), inBox = uA > L - 16.5 && Math.abs(V(t, x) - WD / 2) < 20.16;
       if (R.chance(foulP * (inBox ? 0.35 : uA > L - 30 ? 0.7 : 1))) { // біля своїх воріт захисники обережніші
@@ -820,7 +872,9 @@
         if (U(o, y) < 38) note(o, 'tackle', { d: y, p: x });
         give(y, o); return true;
       }
+      if (!x.carry) return false; // встояв з м'ячем, прикрив корпусом — це ще не обведення
       perf(t, x).dribbles = (perf(t, x).dribbles || 0) + 1;
+      x._beat = (x._beat || 0) + 1; dbg('beat' + Math.min(3, x._beat));
       if (U(t, x) > 62) note(t, 'beat', { p: x, d: y });
       y.cool = clock + 3; // обіграний захисник не одразу оговтається
       // обіграв: короткий ривок уперед
@@ -875,6 +929,8 @@
         if (Math.hypot(x.px - x.carry.tx, x.py - x.carry.ty) < 0.5) x.carry = null;
       }
       ball.x = x.px; ball.y = x.py;
+      // захисник вийшов назустріч: гравець бачить це й переоцінює (пас, а не вбігати в нього), якщо не йшов на обведення свідомо
+      if (x.carry && !x.carry.dare && nearestOpp(t, x.px, x.py).d < 3) { x.carry = null; x.decAt = Math.min(x.decAt, clock); }
       if (duel(t, x)) return;
       if (x.decAt > clock + DT && nearestOpp(t, x.px, x.py).d < 3.5) x.decAt = clock + DT; // під тиском — рішення швидше
       if (clock >= x.decAt) { x.carry = null; act(t, x); }
