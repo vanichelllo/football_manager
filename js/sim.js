@@ -502,6 +502,7 @@
       const x = restartTaker(t, kind);
       x.px = ball.x; x.py = ball.y;
       give(x, t);
+      if (kind === 'throw') { act2(x, 'throw', 0, 0); x.decAt = Math.max(x.decAt, clock + 1); } // вкидання з-за бокової: замах — і кидок
     }
     /** Хто вводить м'яч: від воріт — воротар, з центру — найближчий до центру, інакше — найближчий до м'яча. */
     function restartTaker(t, kind) {
