@@ -393,7 +393,7 @@
       // крок: фаза за пройденою відстанню (ноги не ковзають), довший і частіший на швидкості
       const stepLen = 0.55 + v * 0.17;
       P.phase += (moved / stepLen) * Math.PI;
-      const amp = Math.min(1.05, v * 0.15) * (back ? 0.65 : 1) * clamp(v / 0.6, 0, 1);
+      const amp = Math.min(0.9, v * 0.14) * (back ? 0.65 : 1) * clamp(v / 0.6, 0, 1);
       const s = Math.sin(P.phase), c = Math.cos(P.phase), dir = back ? -1 : 1;
       const { lL, lR, aL, aR, spine, headG, pelvis, g } = P;
       // скинути все до нейтралі
@@ -401,9 +401,11 @@
       g.rotation.x = 0; g.rotation.z = 0;
       // ноги: мах уперед-назад, коліно згинається, коли нога йде вперед; на спринті — високе коліно й захльост гомілки
       const fs = wF + wS * 0.25;
-      lL.hip.rotation.x = s * amp * fs * dir; lR.hip.rotation.x = -s * amp * fs * dir;
-      lL.knee.rotation.x = 0.06 + Math.max(0, -c * dir) * amp * (0.9 + run * 1.1) + Math.max(0, s * dir) * run * 0.5;
-      lR.knee.rotation.x = 0.06 + Math.max(0, c * dir) * amp * (0.9 + run * 1.1) + Math.max(0, -s * dir) * run * 0.5;
+      // стегно далеко виноситься вперед, а назад відходить менше (без «шпагату» на спринті)
+      const swing = (q) => (q > 0 ? q * 0.55 : q) * amp * fs;
+      lL.hip.rotation.x = swing(s * dir); lR.hip.rotation.x = swing(-s * dir);
+      lL.knee.rotation.x = 0.06 + Math.max(0, -c * dir) * amp * (0.9 + run * 1.1) + Math.max(0, s * dir) * run * 0.35;
+      lR.knee.rotation.x = 0.06 + Math.max(0, c * dir) * amp * (0.9 + run * 1.1) + Math.max(0, -s * dir) * run * 0.35;
       if (wS > 0.5 && v < 4.5) { const spread = wS * Math.min(1, v * 0.25) * (0.5 + 0.5 * s); lL.hip.rotation.z = -0.32 * spread; lR.hip.rotation.z = 0.32 * spread; } // приставний крок
       // руки: протилежно ногам; лікті зігнуті сильніше на швидкості
       const armA = (0.12 + v * 0.11) * clamp(v / 0.6, 0, 1);
