@@ -126,7 +126,7 @@
   const RATIO_REF = 1;
   const BASE_Q = 0.073;
   const FINISH_K = 1.18; // калібрування реалізації відносно воротаря
-  const SIM_QK = 0.62; // калібрування реалізації в детальному рушії (js/sim.js)
+  const SIM_QK = 0.45; // калібрування реалізації в детальному рушії (js/sim.js)
 
   // ваги ролей і варіантів — масивами (рахується дуже часто: підбір складу перебирає всі схеми)
   const W_ENTRIES = new Map();
@@ -591,8 +591,8 @@
         }
         if (sim) { // детальний рушій сам розіграє, що далі: кутовий, відскок у штрафному, воротар з м'ячем, від воріт; текст — під картинку
           const han = gkX ? gkX.p.attrs.han || 10 : 10;
-          const follow = out === 'saved' ? (R.chance(0.05 + Math.max(0, 12 - han) * 0.01) ? 'parry' : R.chance(0.66) ? 'corner' : 'catch')
-            : out === 'blocked' ? (R.chance(0.66) ? 'corner' : 'loose') : out === 'wide' ? (R.chance(0.15) ? 'corner' : 'gk') : 'loose';
+          const follow = out === 'saved' ? (R.chance(0.05 + Math.max(0, 12 - han) * 0.01) ? 'parry' : R.chance(0.36) ? 'corner' : 'catch')
+            : out === 'blocked' ? (R.chance(0.4) ? 'corner' : 'loose') : out === 'wide' ? (R.chance(0.08) ? 'corner' : 'gk') : 'loose';
           const SAY = {
             saved: { corner: ['{gk} відбиває на кутовий.', 'Сейв! {gk} переводить м’яч за лінію воріт — кутовий.', 'Чудовий сейв {gkG} — кутовий!'],
               catch: ['Сейв! {gk} на місці.', '{gk} забирає м’яч у руки.', 'Воротар {gk} рятує команду й накриває м’яч!', 'Чудовий сейв {gkG}!'],
@@ -1125,7 +1125,7 @@
       for (const t of sides) for (const x of t.onPitch) if (!x.out) x.cond = Math.max(30, x.cond - (0.42 - x.p.attrs.sta * 0.014) * (x.slot.role === 'GK' ? 0.3 : (1 + 0.25 * t.pressing) * shX(t, 'tire') * (t.oppi.press === 'tight' ? 1.1 : 1)) * WX.tire);
       if (e.m % 5 === 0) { compute(H); compute(A); }
       let share;
-      if (sim) { share = sim.minute(e.m); evSec = null; } // хвилина детальної гри: моменти, фоли, стандарти — з самої гри
+      if (sim) { const start = idx === 1 || (timeline[idx - 2] && timeline[idx - 2].pi !== e.pi); share = sim.minute(e.m, start ? e.pi : null); evSec = null; } // хвилина детальної гри: моменти, фоли, стандарти — з самої гри
       else {
         const cr = chanceRates(e.m);
         share = cr.share;
