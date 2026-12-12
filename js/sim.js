@@ -242,6 +242,7 @@
           }
         }
         const plan = ball.dead > 0 && ball.restart && ball.restart.sp ? ball.restart.sp.plan : null;
+        const rTaker = ball.dead > 0 && ball.restart && ball.restart.t === t && !ball.restart.sp && !(celeb && clock < celeb.until) ? restartTaker(t, ball.restart.kind) : null;
         const cel = celeb && ball.dead > 0 && clock >= celeb.from && clock < celeb.until ? celeb : null;
         for (const x of L1) {
           if (ball.hold === x) continue;
@@ -251,14 +252,16 @@
             if (x === cel.x) { moveTo(x, cel.cx, cel.cy, vmax(x) * 0.85); continue; }
             if (Math.hypot(x.px - cel.x.px, x.py - cel.x.py) < 32) { moveTo(x, cel.x.px - (cel.x.px - x.px) * 0.08, cel.x.py - (cel.x.py - x.py) * 0.08, vmax(x) * 0.7); continue; }
           }
-          if (ball.fl && ball.fl.to === x && !ball.dead) { moveTo(x, ball.fl.tx, ball.fl.ty, vmax(x)); continue; }
+          if (ball.fl && (ball.fl.to === x || ball.fl.inter === x) && !ball.dead) { moveTo(x, ball.fl.tx, ball.fl.ty, vmax(x)); continue; }
+          if (rTaker === x) { moveTo(x, ball.x, ball.y, vmax(x) * 0.7); continue; } // іде до м'яча, щоб ввести його в гру
           if (ball.loose && !ball.dead && ball.loose.cands.includes(x)) { moveTo(x, ball.x, ball.y, vmax(x)); continue; }
           if (pressers.includes(x)) { // закрити гравця: стати на відстані витягнутої ноги з боку своїх воріт
             const gx = X(t.k, 0), gy = WD / 2, dd = Math.hypot(gx - pbx, gy - pby) || 1;
             const i = pressers.indexOf(x);
             let px = pbx + ((gx - pbx) / dd) * Math.min(1.1, dd), py = pby + ((gy - pby) / dd) * Math.min(1.1, dd);
             if (i > 0) { // другий і третій не стають в ту саму точку: закривають сусідні напрямки передачі
-              const sd = i === 1 ? (x.py < pby ? -1 : 1) : (x.py < pby ? -1 : 1) * 1.6, kk = Math.min(3.2, dd);
+              // зміщення вбік — у той бік, де гравець уже є (однаково для обох команд, хоч би куди вони атакували)
+              const ux = (gx - pbx) / dd, sd = (x.py < pby ? -1 : 1) * (ux < 0 ? -1 : 1) * (i === 1 ? 1 : 1.6), kk = Math.min(3.2, dd);
               px = pbx + ((gx - pbx) / dd) * kk - ((gy - pby) / dd) * sd * 2.4; py = pby + ((gy - pby) / dd) * kk + ((gx - pbx) / dd) * sd * 2.4;
             }
             moveTo(x, clamp(px, 0.5, L - 0.5), clamp(py, 0.5, WD - 0.5), vmax(x) * (0.85 + 0.015 * at(x, 'wor'))); continue;
@@ -284,8 +287,11 @@
             const n = nearestOpp(t, tx, ty);
             if (n.y && n.d < 5) { const k3 = (5 - n.d) * (0.5 + 0.04 * at(x, 'otb')); tx += ((tx - n.y.px) / (n.d || 1)) * k3 * 0.6; ty += ((ty - n.y.py) / (n.d || 1)) * k3; }
           }
-          if (attack && x.slot.role !== 'GK') { // не стояти в офсайді (неуважні іноді забігають)
-            const u = U(t, { px: tx, py: ty }), lim = cap - 0.8 + (at(x, 'otb') < 9 ? R.next() * 2.5 : R.next() * 0.8);
+          let lim = null;
+          if (attack && x.slot.role !== 'GK') { // не стояти в офсайді (неуважні іноді на мить забігають)
+            if (!(x.offSl > clock - 3)) x.offSl = R.chance(at(x, 'otb') < 9 ? 0.03 : 0.01) ? clock : -1e9;
+            lim = cap - 1 + (x.offSl > clock - 3 ? 1.6 : 0);
+            const u = U(t, { px: tx, py: ty });
             if (u > lim) tx = X(t.k, lim);
           }
           // далеко від свого місця — біжить щодуху (повернення в оборону, підключення до атаки), поруч — підтюпцем
@@ -293,7 +299,15 @@
           const behind = !attack && !ball.dead && (t.k === 0 ? x.px > ball.x + 2 : x.px < ball.x - 2); // опинився перед м'ячем, коли суперник атакує
           let urgent = ball.dead ? 0.75 : attack ? (far > 10 ? 0.9 : far > 4 ? 0.78 : 0.65) : far > 8 || behind ? 0.97 : 0.85;
           if (!attack && behind) urgent *= 0.9 + 0.01 * at(x, 'wor'); // працездатність: хто повертається, а хто — ні
-          moveTo(x, clamp(tx, 0.5, L - 0.5), clamp(ty, 0.5, WD - 0.5), vmax(x) * urgent);
+          // гравець не смикається за кожним рухом м'яча: місце, куди він іде, зміщується плавно
+          tx = clamp(tx, 0.5, L - 0.5); ty = clamp(ty, 0.5, WD - 0.5);
+          if (x.tg && !ball.dead) { x.tg[0] += (tx - x.tg[0]) * 0.35; x.tg[1] += (ty - x.tg[1]) * 0.35; } else x.tg = [tx, ty];
+          // темп від відстані: поруч — пішки, кілька метрів — підтюпцем, далеко — бігом; повернення в оборону — щодуху
+          if (lim != null && U(t, { px: x.tg[0] }) > lim) x.tg[0] = X(t.k, lim); // лінія офсайду рухається — тримаємось за нею
+          const offside = lim != null && U(t, x) > cap; // опинився в офсайді — швидко назад
+          const gap = Math.hypot(x.tg[0] - x.px, x.tg[1] - x.py), fwd = attack && U(t, { px: x.tg[0] }) > U(t, x) + 3; // підтягується вперед в атаку
+          const pace = behind || offside || (x.run && x.run.until > clock) ? 99 : fwd ? 1.2 + gap * 0.6 : 0.7 + gap * 0.45;
+          moveTo(x, x.tg[0], x.tg[1], Math.min(vmax(x) * urgent, pace));
         }
       }
     }
@@ -351,7 +365,10 @@
         if (y.slot.role === 'GK' && !(u0 < 30 && nr.d < 6)) continue;
         const through = y.run && y.run.until > clock && U(t, y) > u0 - 5;
         let tu = U(t, y), tv = V(t, y);
-        if (through) tu = Math.min(L - 9, tu + 5 + at(y, 'pac') * 0.25); // пас на хід — у простір перед штрафним або в нього, а не на лінію воріт
+        if (through) { // пас на хід — у простір перед штрафним або в нього, а не на лінію воріт; лише туди, куди одержувач устигне
+          const want = Math.min(L - 9, tu + 5 + at(y, 'pac') * 0.25), ft = Math.hypot(want - u0, tv - v0) / 20 + 0.1;
+          tu = Math.max(tu, Math.min(want, tu + vmax(y) * ft * 0.9));
+        }
         const d = Math.hypot(tu - u0, tv - v0);
         if (d < 5 || d > 62) continue;
         const aerial = d > 34 || (t.passing > 0 && d > 26 && R.chance(0.5));
@@ -369,6 +386,7 @@
         if (t.passing > 0 && d > 24 && tu > u0 + 8) val *= 1.3;
         if (t.passing < 0 && d < 20) val *= 1.12;
         if (through) val *= 1.1 * (vm.assist || 1);
+        if (U(t, y) > offLine(t) + 0.3 && U(t, y) > L / 2) val *= R.chance(0.35 + at(x, 'vis', x.p.attrs.pas) * 0.04) ? 0.08 : 1; // партнер в офсайді — пас йому здебільшого не дають
         if (ti.focus === 'flanks' && Math.abs(tv - WD / 2) > 18) val *= 1.15;
         if (ti.focus === 'middle' && Math.abs(tv - WD / 2) < 12) val *= 1.15;
         if (ti.possession && d > 30) val *= 0.8;
@@ -481,14 +499,18 @@
       if (kind === 'sp') return takeSp(t, sp);
       if (kind === 'wait') { ball.restart = null; ball.dead = 0; return; } // м'яч у повітрі після подачі — далі вирішить відкладена дія
       ball.restart = null; ball.dead = 0;
+      const x = restartTaker(t, kind);
+      x.px = ball.x; x.py = ball.y;
+      give(x, t);
+    }
+    /** Хто вводить м'яч: від воріт — воротар, з центру — найближчий до центру, інакше — найближчий до м'яча. */
+    function restartTaker(t, kind) {
       const L1 = live(t);
       let x;
       if (kind === 'gk') x = L1.find((y) => y.slot.role === 'GK');
       else if (kind === 'kick') x = L1.filter((y) => y.slot.role !== 'GK').sort((a, b) => Math.hypot(a.px - L / 2, a.py - WD / 2) - Math.hypot(b.px - L / 2, b.py - WD / 2))[0];
       else x = L1.filter((y) => y.slot.role !== 'GK').sort((a, b) => dist(a, ball) - dist(b, ball))[0];
-      if (!x) x = L1[0];
-      x.px = ball.x; x.py = ball.y;
-      give(x, t);
+      return x || L1[0];
     }
     const perf = (t, x) => t.perf.get(x.p.id);
     function startPass(t, x, op) {
@@ -517,6 +539,7 @@
       if (f.res === 'ok') {
         // офсайд: одержувач був за лінією в момент передачі
         if (f.offside) { ctx.offside(t, f.to); return deadBall('fk', o, f.to.px, f.to.py, 6); }
+        if (Math.hypot(f.to.px - f.tx, f.to.py - f.ty) > 2.5) return loose(); // не встиг до м'яча — той нічий
         perf(t, f.from).passOk = (perf(t, f.from).passOk || 0) + 1;
         f.to.px = f.tx; f.to.py = f.ty;
         if (f.kind === 'through' && U(t, f.to) > L - 40) note(t, 'thr', { a: f.from, p: f.to });
@@ -525,7 +548,9 @@
       }
       dbg('land_' + f.res);
       if (f.res === 'int') {
-        const y = f.inter; perf(o, y).interceptions = (perf(o, y).interceptions || 0) + 1;
+        const y = f.inter;
+        if (Math.hypot(y.px - f.tx, y.py - f.ty) > 2.5) return loose(); // лише зачепив або не встиг — м'яч відскочив
+        perf(o, y).interceptions = (perf(o, y).interceptions || 0) + 1;
         if (f.kind === 'through' && U(o, y) < 40) note(o, 'thrInt', { d: y });
         y.px = f.tx; y.py = f.ty;
         return give(y, o);
@@ -919,7 +944,12 @@
       }
       if (ball.loose) {
         moveAll();
-        if (clock >= ball.loose.at) { const w = ball.loose.win; const t = sides.find((s) => s.onPitch.includes(w)); if (w.out) return loose(); w.px = ball.x; w.py = ball.y; give(w, t); }
+        if (clock >= ball.loose.at) {
+          const w = ball.loose.win; const t = sides.find((s) => s.onPitch.includes(w)); if (w.out) return loose();
+          if (dist(w, ball) > 2 && clock < ball.loose.at + 3) return; // ще біжить до м'яча
+          if (dist(w, ball) > 2) return loose(); // хтось інший устиг ближче — перерахувати
+          w.px = ball.x; w.py = ball.y; give(w, t);
+        }
         return;
       }
       const x = ball.hold;
@@ -955,14 +985,17 @@
     }
     function recordReplay() { pendingReplay = clock + 2; }
 
-    /** Одна хвилина гри. kickoff — хто розпочинає (на 1-й і 46-й хвилині). Повертає частку володіння господарів. */
-    function minute(m) {
+    /**
+     * Одна хвилина гри. period — номер тайму (0, 1; 2, 3 — додатковий час), якщо з цієї хвилини тайм починається:
+     * тоді розстановка й удар з центру. Компенсований час (45+1, 90+1) — це не новий тайм. Повертає частку володіння господарів.
+     */
+    function minute(m, period = m === 1 ? 0 : null) {
       for (const t of sides) { anchors(t); for (const x of live(t)) { x._m = ctx.mul(x); if (FM.attrs && !x._xa) { x._xa = {}; for (const k of XA) x._xa[k] = FM.attrs.attr(x.p, k); } } }
-      if (m === 1 || m === 46 || m === 91 || m === 106) {
-        const t = m === 1 || m === 91 ? H : A;
+      if (period != null) {
+        const t = period % 2 === 0 ? H : A;
         for (const s of sides) for (const x of live(s)) { const p = base(s, x, false, L / 2, WD / 2); x.px = s.k === 0 ? Math.min(p[0], L / 2 - 1) : Math.max(p[0], L / 2 + 1); x.py = p[1]; x.run = null; x.carry = null; }
         ball.x = L / 2; ball.y = WD / 2; deadBall('kick', t, L / 2, WD / 2, 0.5);
-        if (m > 1) clock = Math.max(clock, (m - 1) * 60);
+        clock = Math.max(clock, [0, 45, 90, 105][period] * 60);
         kicked = true;
       }
       frames = [];

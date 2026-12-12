@@ -1125,7 +1125,7 @@
       for (const t of sides) for (const x of t.onPitch) if (!x.out) x.cond = Math.max(30, x.cond - (0.42 - x.p.attrs.sta * 0.014) * (x.slot.role === 'GK' ? 0.3 : (1 + 0.25 * t.pressing) * shX(t, 'tire') * (t.oppi.press === 'tight' ? 1.1 : 1)) * WX.tire);
       if (e.m % 5 === 0) { compute(H); compute(A); }
       let share;
-      if (sim) { share = sim.minute(e.m); evSec = null; } // хвилина детальної гри: моменти, фоли, стандарти — з самої гри
+      if (sim) { const start = idx === 1 || (timeline[idx - 2] && timeline[idx - 2].pi !== e.pi); share = sim.minute(e.m, start ? e.pi : null); evSec = null; } // хвилина детальної гри: моменти, фоли, стандарти — з самої гри
       else {
         const cr = chanceRates(e.m);
         share = cr.share;
