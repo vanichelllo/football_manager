@@ -1,8 +1,10 @@
 // 3D-вид матчу: те саме, що рахує детальний рушій (js/sim.js), — у перспективі, як телетрансляція.
 // Стадіон: яруси трибун зі східцями й тисячами вболівальників (стрибають після голу), дах і щогли прожекторів,
 // рекламні щити, лави запасних, тренери біля бровки. Поле з візерунком скошеного газону; сонце й тіні.
-// Гравці: тулуб, стегна й гомілки (коліна), плечі й передпліччя (лікті), волосся, номер на спині; ім'я над
-// гравцем з м'ячем. Суддя й бокові судді. Камери: «Режисер», «Трансляція», «Бровка», «Згори», «З-за воріт».
+// Гравці: таз і корпус окремо (нахили, поворот плечей), стегна й гомілки (коліна), плечі й передпліччя (лікті), кисті,
+// голова стежить за м'ячем; номер на спині; ім'я над гравцем з м'ячем. Хода за швидкістю (крок, підтюпцем, спринт,
+// задки, приставним кроком), нахил у поворот і на розгоні; м'яч біля ніг того, хто веде; стійки захисника й воротаря;
+// дії: пас і удар робочою ногою, прийом, гра головою, вкидання, сейв, підкат, святкування (кілька стилів). Суддя й бокові судді. Камери: «Режисер», «Трансляція», «Бровка», «Згори», «З-за воріт».
 // Погода: дощ, сніг, хмари. Якість (низька/середня/висока) — для телефонів. Three.js (js/vendor/three.min.js, MIT).
 (function (root) {
   'use strict';
@@ -296,6 +298,7 @@
       thigh: new THREE.BoxGeometry(0.15, 0.42, 0.17), shin: new THREE.BoxGeometry(0.12, 0.42, 0.13), boot: new THREE.BoxGeometry(0.12, 0.08, 0.26),
       upper: new THREE.BoxGeometry(0.11, 0.3, 0.11), fore: new THREE.BoxGeometry(0.09, 0.28, 0.09), neck: new THREE.CylinderGeometry(0.06, 0.07, 0.1, 6),
       head: new THREE.SphereGeometry(0.125, 12, 10), hair: new THREE.SphereGeometry(0.132, 12, 6, 0, Math.PI * 2, 0, Math.PI * 0.55),
+      nose: new THREE.BoxGeometry(0.03, 0.04, 0.04), hand: new THREE.SphereGeometry(0.05, 6, 5),
       shadow: new THREE.CircleGeometry(0.45, 16), flag: new THREE.BoxGeometry(0.02, 0.28, 0.36), stick: new THREE.CylinderGeometry(0.015, 0.015, 0.6, 4),
     };
     const shadowMat = new THREE.MeshBasicMaterial({ color: 0x000000, transparent: true, opacity: 0.3, depthWrite: false });
@@ -307,22 +310,29 @@
     const mat = (hex) => { if (!mats.has(hex)) mats.set(hex, new THREE.MeshLambertMaterial({ color: new THREE.Color(hex) })); return mats.get(hex); };
     function hashS(s) { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return Math.abs(h); }
     const shadowOn = !!Q.shadow;
-    /** Людська фігура. kit: { shirt, trim, shorts, socks, num }. */
+    /**
+     * Людська фігура. kit: { shirt, trim, shorts, socks, num }.
+     * Будова: корінь (місце й поворот) → таз (шорти, ноги: стегно → коліно → гомілка й бутса)
+     * і корпус від поясу (футболка, плечі → лікті, шия → голова). Корпус нахиляється й повертається окремо від ніг.
+     */
     function makeFigure(id, kit) {
       const g = new THREE.Group();
       g.rotation.order = 'YXZ';
       const add = (geo, m, x, y, z, parent = g) => { const mm = new THREE.Mesh(geo, m); mm.position.set(x, y, z); mm.castShadow = shadowOn; parent.add(mm); return mm; };
       const shirtM = kit.num != null ? new THREE.MeshLambertMaterial({ map: shirtTexture(THREE, kit.num, kit.shirt, kit.trim) }) : mat(kit.shirt);
-      add(GEO.torso, shirtM, 0, 1.24, 0);
-      const top = add(GEO.cap, mat(kit.shirt), 0, 1.55, 0); top.rotation.x = -Math.PI / 2;
-      add(GEO.shorts, mat(kit.shorts), 0, 0.86, 0);
       const h = hashS(String(id)), skin = SKIN[h % SKIN.length];
-      add(GEO.neck, skin, 0, 1.6, 0);
-      add(GEO.head, skin, 0, 1.75, 0);
-      add(GEO.hair, HAIR[(h >> 3) % HAIR.length], 0, 1.765, -0.005);
-      const limb = (x, y) => { const p = new THREE.Group(); p.position.set(x, y, 0); g.add(p); return p; };
+      const pelvis = new THREE.Group(); pelvis.position.y = 0.92; g.add(pelvis);
+      add(GEO.shorts, mat(kit.shorts), 0, -0.06, 0, pelvis);
+      const spine = new THREE.Group(); spine.position.y = 0.98; spine.rotation.order = 'YXZ'; g.add(spine);
+      add(GEO.torso, shirtM, 0, 0.26, 0, spine);
+      const top = add(GEO.cap, mat(kit.shirt), 0, 0.57, 0, spine); top.rotation.x = -Math.PI / 2;
+      add(GEO.neck, skin, 0, 0.62, 0, spine);
+      const headG = new THREE.Group(); headG.position.y = 0.68; headG.rotation.order = 'YXZ'; spine.add(headG);
+      add(GEO.head, skin, 0, 0.09, 0, headG);
+      add(GEO.hair, HAIR[(h >> 3) % HAIR.length], 0, 0.105, -0.005, headG);
+      add(GEO.nose, skin, 0, 0.08, 0.12, headG);
       const leg = (x) => {
-        const hip = limb(x, 0.84);
+        const hip = new THREE.Group(); hip.position.set(x, -0.08, 0); hip.rotation.order = 'YXZ'; pelvis.add(hip);
         add(GEO.thigh, skin, 0, -0.21, 0, hip);
         const knee = new THREE.Group(); knee.position.set(0, -0.42, 0); hip.add(knee);
         add(GEO.shin, mat(kit.socks), 0, -0.21, 0, knee);
@@ -330,89 +340,197 @@
         return { hip, knee };
       };
       const arm = (x) => {
-        const sh = limb(x, 1.5);
+        const sh = new THREE.Group(); sh.position.set(x, 0.52, 0); sh.rotation.order = 'XZY'; spine.add(sh);
         add(GEO.upper, mat(kit.shirt), 0, -0.15, 0, sh);
-        const el = new THREE.Group(); el.position.set(0, -0.3, 0); sh.add(el);
+        const el = new THREE.Group(); el.position.set(0, -0.3, 0); el.rotation.order = 'XZY'; sh.add(el);
         add(GEO.fore, skin, 0, -0.14, 0, el);
+        add(GEO.hand, skin, 0, -0.31, 0, el);
         return { sh, el };
       };
       const lL = leg(-0.12), lR = leg(0.12), aL = arm(-0.33), aR = arm(0.33);
       let blob = null;
       if (!shadowOn) { blob = new THREE.Mesh(GEO.shadow, shadowMat); blob.rotation.x = -Math.PI / 2; blob.position.y = 0.02; g.add(blob); }
       scene.add(g);
-      return { g, lL, lR, aL, aR, x: null, z: null, tx: 0, tz: 0, phase: Math.random() * 6, head: 0, speed: 0, label: null, labelAt: 0 };
+      return { id, g, pelvis, spine, headG, lL, lR, aL, aR, x: null, z: null, tx: 0, tz: 0, phase: (h % 628) / 100, head: 0, speed: 0, acc: 0, turnRate: 0,
+        still: 0, jock: 0, ready: 0, hash: h, foot: (h >> 6) % 4 === 0 ? 'L' : 'R', label: null, labelAt: 0 };
     }
+    const angD = (a, b) => { let d = a - b; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; return d; };
+    /**
+     * Рух фігури між кадрами: куди дивиться (на м'яч або туди, куди біжить), хода за швидкістю
+     * (стоїть, іде, біжить підтюпцем, спринтує; задки й приставним кроком), нахили, погляд на м'яч,
+     * стійки (захисник проти гравця з м'ячем, воротар у готовності, руки на поясі в паузі).
+     */
     function animate(P, dt, k) {
       const nx = P.x + (P.tx - P.x) * k, nz = P.z + (P.tz - P.z) * k;
       const vx = (nx - P.x) / Math.max(dt, 1e-3), vz = (nz - P.z) / Math.max(dt, 1e-3);
-      const sp = Math.hypot(vx, vz);
-      P.speed = P.speed + (sp - P.speed) * 0.2;
-      if (P.lock != null) { let d = P.lock - P.head; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; P.head += d * Math.min(1, dt * 12); }
-      else if (sp > 0.4) { const want = Math.atan2(vx, vz); let d = want - P.head; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; P.head += d * Math.min(1, dt * 8); }
-      else if (P.face != null) { let d = P.face - P.head; while (d > Math.PI) d -= Math.PI * 2; while (d < -Math.PI) d += Math.PI * 2; P.head += d * Math.min(1, dt * 3); }
+      const sp = Math.hypot(vx, vz), moved = Math.hypot(nx - P.x, nz - P.z);
+      const prevSp = P.speed;
+      P.speed += (sp - P.speed) * Math.min(1, dt * 7);
+      P.acc += ((P.speed - prevSp) / Math.max(dt, 1e-3) - P.acc) * Math.min(1, dt * 4);
+      if (sp > 0.35) { // кривизна шляху: наскільки швидко змінюється напрям бігу (для нахилу в поворот)
+        const md = Math.atan2(vx, vz);
+        P.turnRate += ((P.moveDir != null ? angD(md, P.moveDir) / Math.max(dt, 1e-3) : 0) - P.turnRate) * Math.min(1, dt * 5);
+        P.moveDir = md;
+      } else P.turnRate *= 0.9;
+      const moveDir = P.moveDir ?? P.head;
       P.x = nx; P.z = nz;
-      P.phase += dt * (3 + Math.min(P.speed, 40) * 0.3);
-      const sw = Math.min(0.85, P.speed * 0.035), s = Math.sin(P.phase);
-      P.lL.hip.rotation.x = s * sw; P.lR.hip.rotation.x = -s * sw;
-      P.lL.knee.rotation.x = Math.max(0, -s) * sw * 1.4 + 0.05; P.lR.knee.rotation.x = Math.max(0, s) * sw * 1.4 + 0.05;
-      P.aL.sh.rotation.x = -s * sw * 0.9; P.aR.sh.rotation.x = s * sw * 0.9;
-      P.aL.el.rotation.x = -0.25 - sw * 0.9; P.aR.el.rotation.x = -0.25 - sw * 0.9;
-      P.g.position.set(P.x, Math.abs(s) * sw * 0.07, P.z);
-      P.g.rotation.x = 0; P.g.rotation.z = 0;
-      P.aL.sh.rotation.z = 0; P.aR.sh.rotation.z = 0;
+      const v = P.speed, run = clamp((v - 2.2) / 4.8, 0, 1);
+      const hasBall = P.id === B.holder, dB = Math.hypot(B.x - P.x, B.z - P.z), ballDir = Math.atan2(B.x - P.x, B.z - P.z);
+      const hk = B.holder != null && players.get(B.holder) ? players.get(B.holder).k : null;
+      // куди дивиться тіло
+      let want, rate = 6;
+      if (P.lock != null) { want = P.lock; rate = 12; }
+      else if (P.face != null) { want = P.face; rate = 3; }
+      else if (hasBall) want = v > 0.5 ? moveDir : P.head;
+      else if (v < 0.6) want = dB > 0.5 ? ballDir : P.head;
+      else { // біжить: тримає м'яч у полі зору — задки, боком; на спринті — туди, куди біжить
+        const maxOff = v < 2 ? Math.PI : v < 3.5 ? 1.9 : v < 5.2 ? 1.0 : 0.3;
+        want = moveDir + clamp(angD(ballDir, moveDir), -maxOff, maxOff);
+      }
+      P.head += angD(want, P.head) * Math.min(1, dt * rate);
+      // напрям руху відносно тіла: вперед / назад / боком
+      const rel = angD(moveDir, P.head), fwd = Math.cos(rel), side = Math.sin(rel), wF = Math.abs(fwd), wS = Math.abs(side), back = fwd < -0.3;
+      // крок: фаза за пройденою відстанню (ноги не ковзають), довший і частіший на швидкості
+      const stepLen = 0.55 + v * 0.17;
+      P.phase += (moved / stepLen) * Math.PI;
+      const amp = Math.min(1.05, v * 0.15) * (back ? 0.65 : 1) * clamp(v / 0.6, 0, 1);
+      const s = Math.sin(P.phase), c = Math.cos(P.phase), dir = back ? -1 : 1;
+      const { lL, lR, aL, aR, spine, headG, pelvis, g } = P;
+      // скинути все до нейтралі
+      for (const j of [lL.hip, lR.hip, lL.knee, lR.knee, aL.sh, aR.sh, aL.el, aR.el, spine, headG, pelvis]) j.rotation.set(0, 0, 0);
+      g.rotation.x = 0; g.rotation.z = 0;
+      // ноги: мах уперед-назад, коліно згинається, коли нога йде вперед; на спринті — високе коліно й захльост гомілки
+      const fs = wF + wS * 0.25;
+      lL.hip.rotation.x = s * amp * fs * dir; lR.hip.rotation.x = -s * amp * fs * dir;
+      lL.knee.rotation.x = 0.06 + Math.max(0, -c * dir) * amp * (0.9 + run * 1.1) + Math.max(0, s * dir) * run * 0.5;
+      lR.knee.rotation.x = 0.06 + Math.max(0, c * dir) * amp * (0.9 + run * 1.1) + Math.max(0, -s * dir) * run * 0.5;
+      if (wS > 0.5 && v < 4.5) { const spread = wS * Math.min(1, v * 0.25) * (0.5 + 0.5 * s); lL.hip.rotation.z = -0.32 * spread; lR.hip.rotation.z = 0.32 * spread; } // приставний крок
+      // руки: протилежно ногам; лікті зігнуті сильніше на швидкості
+      const armA = (0.12 + v * 0.11) * clamp(v / 0.6, 0, 1);
+      aL.sh.rotation.x = -s * armA * dir; aR.sh.rotation.x = s * armA * dir;
+      aL.sh.rotation.z = -0.08; aR.sh.rotation.z = 0.08;
+      aL.el.rotation.x = aR.el.rotation.x = -(0.25 + run * 1.15);
+      // корпус: нахил уперед на швидкості й під час розгону, назад — коли гальмує чи йде задки; плечі ходять проти таза
+      spine.rotation.x = 0.03 + run * 0.2 + clamp(P.acc * 0.035, -0.18, 0.16) + (back ? -0.1 : 0);
+      spine.rotation.y = -s * amp * 0.14 * wF; pelvis.rotation.y = s * amp * 0.1 * wF;
+      g.rotation.z = clamp(-P.turnRate * v * 0.03, -0.25, 0.25) * clamp((v - 2) / 3, 0, 1); // нахил у поворот на бігу
+      let y = Math.abs(s) * (0.012 + run * 0.055) * clamp(v / 0.6, 0, 1);
+      // погляд: голова стежить за м'ячем; з м'ячем — дивиться під ноги; високий м'яч — угору
+      if (P.face == null) {
+        headG.rotation.y = clamp(angD(ballDir, P.head), -1.15, 1.15) - spine.rotation.y;
+        headG.rotation.x = hasBall ? 0.38 : B.y > 2.6 && dB < 22 ? -0.4 : 0.06;
+      }
+      // стійки
+      const near = hk != null && P.k != null && P.k !== hk && !hasBall && !P.gk && dB < 3.6 && v < 4.5;
+      P.jock += ((near ? 1 : 0) - P.jock) * Math.min(1, dt * 5);
+      const ownGoalX = (P.x < 0 ? -1 : 1) * L / 2; // воротар завжди на своїй половині
+      const gkNear = P.gk && !hasBall && Math.abs(B.x - ownGoalX) < 30;
+      P.ready += ((gkNear ? Math.min(1, (30 - Math.abs(B.x - ownGoalX)) / 12) : 0) - P.ready) * Math.min(1, dt * 4);
+      P.still = v < 0.4 ? P.still + dt : 0;
+      if (P.jock > 0.02) { // захисник: присів, боком, руки трохи в сторони
+        const j = P.jock;
+        lL.knee.rotation.x += 0.45 * j; lR.knee.rotation.x += 0.45 * j; lL.hip.rotation.x -= 0.28 * j; lR.hip.rotation.x -= 0.28 * j;
+        spine.rotation.x += 0.22 * j; aL.sh.rotation.z -= 0.35 * j; aR.sh.rotation.z += 0.35 * j; y -= 0.07 * j;
+      }
+      if (P.ready > 0.02) { // воротар у готовності: присів, руки вперед і в сторони
+        const r = P.ready;
+        lL.knee.rotation.x += 0.55 * r; lR.knee.rotation.x += 0.55 * r; lL.hip.rotation.x -= 0.32 * r; lR.hip.rotation.x -= 0.32 * r;
+        lL.hip.rotation.z -= 0.1 * r; lR.hip.rotation.z += 0.1 * r;
+        spine.rotation.x += 0.28 * r; aL.sh.rotation.x -= 0.55 * r; aR.sh.rotation.x -= 0.55 * r; aL.sh.rotation.z -= 0.5 * r; aR.sh.rotation.z += 0.5 * r;
+        aL.el.rotation.x = aR.el.rotation.x = -0.45 * r; y -= 0.1 * r;
+      }
+      if (P.gk && hasBall) { aL.sh.rotation.x = aR.sh.rotation.x = -1.0; aL.el.rotation.x = aR.el.rotation.x = -1.0; aL.sh.rotation.z = 0.15; aR.sh.rotation.z = -0.15; } // м'яч у руках
+      if (P.still > 3 && dB > 12 && !P.gk && P.face == null && P.hash % 3 === 0) { // пауза: руки на поясі
+        aL.sh.rotation.set(0.2, -0.6, 0); aR.sh.rotation.set(0.2, 0.6, 0); aL.el.rotation.set(-0.4, 1.9, 0); aR.el.rotation.set(-0.4, -1.9, 0);
+      } else if (v < 0.4) spine.rotation.z = 0.025 * Math.sin(nowMs / 900 + P.hash); // переносить вагу з ноги на ногу
+      g.position.set(P.x, y, P.z);
       if (P.act) pose(P);
-      P.g.rotation.y = P.head;
+      g.rotation.y = P.head;
     }
 
-    // ---- пози дій (удар, гра головою, кидок воротаря, підкат, падіння, святкування) ----
+    // ---- пози дій (удар, пас, прийом, гра головою, кидок воротаря, підкат, падіння, вкидання, святкування) ----
     let nowMs = performance.now(), rate = 1; // rate — скільки ігрових секунд за секунду показу
-    const DUR = { kick: 0.45, head: 0.7, dive: 1.7, catch: 1.0, slide: 1.1, block: 0.6, fall: 1.5, celebrate: 3.4 };
+    const DUR = { kick: 0.45, head: 0.7, dive: 1.7, catch: 1.0, slide: 1.1, block: 0.6, fall: 1.5, celebrate: 3.4, trap: 0.4, throw: 1.1 };
     function startAct(id, type, a, b) {
       const P = players.get(id);
       if (!P || !DUR[type]) return;
-      P.act = { type, a, b, t0: nowMs, dur: (DUR[type] / clamp(rate, 0.25, 4)) * 1000 };
+      P.act = { type, a, b, t0: nowMs, dur: (DUR[type] / clamp(rate, 0.25, 4)) * (type === 'celebrate' ? 1.6 : 1) * 1000 };
       if (type === 'dive' || type === 'catch') P.lock = P.x < 0 ? Math.PI / 2 : -Math.PI / 2; // воротар дивиться в поле
     }
     const ease = (t) => t * t * (3 - 2 * t);
+    const bump = (t, a, b) => (t <= a || t >= b ? 0 : Math.sin((Math.PI * (t - a)) / (b - a)));
     function pose(P) {
-      const A = P.act, t = (nowMs - A.t0) / A.dur;
-      if (t >= 1 || t < 0) { P.act = null; P.lock = null; return; }
-      const hipR = P.lR.hip, kneeR = P.lR.knee;
-      if (A.type === 'kick') { // замах і удар правою
-        const pw = 0.6 + 0.4 * (A.b || 0.5);
-        hipR.rotation.x = t < 0.4 ? ease(t / 0.4) * 0.8 : t < 0.6 ? 0.8 - ease((t - 0.4) / 0.2) * (0.8 + 1.3 * pw) : -1.3 * pw * (1 - ease((t - 0.6) / 0.4));
-        kneeR.rotation.x = t < 0.4 ? ease(t / 0.4) * 1.3 : t < 0.6 ? 1.3 * (1 - ease((t - 0.4) / 0.2)) : 0.05;
-        P.aL.sh.rotation.z = -0.7 * Math.sin(Math.PI * t); P.aR.sh.rotation.z = 0.5 * Math.sin(Math.PI * t);
-        P.g.rotation.x = -0.12 * pw * Math.sin(Math.PI * t);
-      } else if (A.type === 'head') { // стрибок і кивок головою
-        P.g.position.y = Math.sin(Math.PI * t) * 0.55;
-        P.g.rotation.x = Math.sin(Math.PI * Math.min(1, t * 1.4)) * 0.35;
-        P.aL.sh.rotation.z = -0.9 * Math.sin(Math.PI * t); P.aR.sh.rotation.z = 0.9 * Math.sin(Math.PI * t);
-        P.lL.knee.rotation.x = P.lR.knee.rotation.x = 0.6 * Math.sin(Math.PI * t);
+      const A = P.act, t = Math.max(0, (nowMs - A.t0) / A.dur); // кадр екрана може початись трохи раніше за запуск дії — це ще не кінець
+      if (t >= 1) { P.act = null; P.lock = null; return; }
+      // робоча нога б'є, опорна — злегка зігнута; руки — для рівноваги (дзеркально для лівші)
+      const left = P.foot === 'L', K = left ? P.lL : P.lR, S0 = left ? P.lR : P.lL, mir = left ? -1 : 1;
+      const armOut = left ? P.aR : P.aL, armIn = left ? P.aL : P.aR;
+      const { spine, g } = P;
+      if (A.type === 'kick') {
+        const pw = A.b || 0.5;
+        if (pw < 0.6) { // пас: внутрішня сторона стопи — нога розвернута, короткий замах
+          K.hip.rotation.y = -0.75 * mir * bump(t, 0.1, 1);
+          K.hip.rotation.x = t < 0.4 ? ease(t / 0.4) * 0.55 : t < 0.6 ? 0.55 - ease((t - 0.4) / 0.2) * 1.15 : -0.6 * (1 - ease((t - 0.6) / 0.4));
+          K.knee.rotation.x = 0.5 * bump(t, 0, 0.55);
+          spine.rotation.x = 0.12; armOut.sh.rotation.z = -0.45 * mir * bump(t, 0, 1);
+        } else { // удар: великий замах, підйом, проводка; корпус над м'ячем, рука в сторону
+          const p2 = 0.75 + 0.25 * pw;
+          K.hip.rotation.x = t < 0.42 ? ease(t / 0.42) * 1.0 : t < 0.6 ? 1.0 - ease((t - 0.42) / 0.18) * (1.0 + 1.6 * p2) : -1.6 * p2 * (1 - ease((t - 0.6) / 0.4) * 0.8);
+          K.knee.rotation.x = t < 0.42 ? ease(t / 0.42) * 1.55 : t < 0.6 ? 1.55 * (1 - ease((t - 0.42) / 0.18)) : 0.08;
+          S0.knee.rotation.x = 0.3 * bump(t, 0.3, 0.9); S0.hip.rotation.x = -0.15 * bump(t, 0.3, 0.9);
+          armOut.sh.rotation.z = -1.0 * mir * bump(t, 0.1, 1); armIn.sh.rotation.x = -0.6 * bump(t, 0.4, 1);
+          spine.rotation.x = 0.18 - 0.3 * bump(t, 0.55, 1); spine.rotation.y = 0.35 * mir * bump(t, 0.2, 0.7);
+          if (pw >= 1) g.position.y += 0.12 * bump(t, 0.6, 0.95); // після сильного удару — підскок на опорній
+        }
+      } else if (A.type === 'trap') { // прийом: нога назустріч м'ячу й «гасить» його
+        K.hip.rotation.x = -0.45 * bump(t, 0, 1); K.knee.rotation.x = 0.55 * bump(t, 0, 1); K.hip.rotation.y = -0.4 * mir * bump(t, 0, 1);
+        spine.rotation.x = 0.15; P.headG.rotation.x = 0.45;
+      } else if (A.type === 'head') { // стрибок, корпус назад — і кивок уперед
+        g.position.y = Math.sin(Math.PI * t) * 0.6;
+        spine.rotation.x = t < 0.45 ? -0.35 * ease(t / 0.45) : -0.35 + 0.8 * ease(Math.min(1, (t - 0.45) / 0.25));
+        P.headG.rotation.x = t < 0.45 ? -0.3 : 0.25;
+        P.aL.sh.rotation.z = -1.0 * Math.sin(Math.PI * t); P.aR.sh.rotation.z = 1.0 * Math.sin(Math.PI * t); P.aL.sh.rotation.x = P.aR.sh.rotation.x = -0.6 * Math.sin(Math.PI * t);
+        P.lL.knee.rotation.x = P.lR.knee.rotation.x = 0.7 * Math.sin(Math.PI * t);
       } else if (A.type === 'dive') { // кидок у бік удару: тіло в повітрі, руки витягнуті
         const sd = Math.sign(A.a || 1), up = Math.min(1, t / 0.28);
-        P.g.rotation.z = sd * ease(up) * 1.35;
-        P.g.position.y = t < 0.45 ? Math.sin(Math.PI * (t / 0.45)) * (0.35 + 0.35 * clamp(A.b / 2.2, 0, 1)) : 0.15;
-        P.aL.sh.rotation.x = P.aR.sh.rotation.x = -2.9 * ease(up); P.aL.el.rotation.x = P.aR.el.rotation.x = 0;
-        P.lL.knee.rotation.x = 0.4; P.lR.knee.rotation.x = 0.2;
+        g.rotation.z = sd * ease(up) * 1.35;
+        g.position.y = t < 0.45 ? Math.sin(Math.PI * (t / 0.45)) * (0.35 + 0.35 * clamp(A.b / 2.2, 0, 1)) : 0.15;
+        P.aL.sh.rotation.set(-2.9 * ease(up), 0, 0); P.aR.sh.rotation.set(-2.9 * ease(up), 0, 0); P.aL.el.rotation.set(0, 0, 0); P.aR.el.rotation.set(0, 0, 0);
+        P.lL.knee.rotation.x = 0.4; P.lR.knee.rotation.x = 0.2; spine.rotation.set(0, 0, 0);
       } else if (A.type === 'catch') { // ловить: руки вперед, присів
         const k2 = Math.sin(Math.PI * Math.min(1, t * 1.3));
         P.aL.sh.rotation.x = P.aR.sh.rotation.x = -(1.5 + clamp(A.b / 2.2, 0, 1) * 1.1) * k2; P.aL.el.rotation.x = P.aR.el.rotation.x = -0.3 * k2;
         P.lL.knee.rotation.x = P.lR.knee.rotation.x = 0.5 * k2; P.lL.hip.rotation.x = P.lR.hip.rotation.x = -0.35 * k2;
-        P.g.position.y = -0.12 * k2;
+        g.position.y = -0.12 * k2;
       } else if (A.type === 'slide') { // підкат: нахил назад, нога вперед
         const k2 = t < 0.7 ? ease(Math.min(1, t / 0.2)) : 1 - ease((t - 0.7) / 0.3);
-        P.g.rotation.x = -1.05 * k2; P.g.position.y = 0.05; hipR.rotation.x = -1.4 * k2; kneeR.rotation.x = 0.05; P.lL.knee.rotation.x = 1.4 * k2; P.lL.hip.rotation.x = -0.3 * k2;
-        P.aL.sh.rotation.x = P.aR.sh.rotation.x = 0.6 * k2;
+        g.rotation.x = -1.05 * k2; g.position.y = 0.05; K.hip.rotation.x = -1.4 * k2; K.knee.rotation.x = 0.05; S0.knee.rotation.x = 1.4 * k2; S0.hip.rotation.x = -0.3 * k2;
+        P.aL.sh.rotation.x = P.aR.sh.rotation.x = 0.6 * k2; spine.rotation.x = 0.3 * k2;
       } else if (A.type === 'block') { // блок корпусом: руки за спиною, розворот
-        P.aL.sh.rotation.x = P.aR.sh.rotation.x = 0.7 * Math.sin(Math.PI * t); P.g.rotation.x = 0.2 * Math.sin(Math.PI * t);
+        P.aL.sh.rotation.x = P.aR.sh.rotation.x = 0.7 * Math.sin(Math.PI * t); spine.rotation.x = 0.25 * Math.sin(Math.PI * t); spine.rotation.y = 0.5 * Math.sin(Math.PI * t);
       } else if (A.type === 'fall') { // падає після фолу й підводиться
         const k2 = t < 0.6 ? ease(Math.min(1, t / 0.25)) : 1 - ease((t - 0.6) / 0.4);
-        P.g.rotation.x = 1.45 * k2; P.g.position.y = 0.05; P.aL.sh.rotation.x = P.aR.sh.rotation.x = -1.6 * k2;
-      } else if (A.type === 'celebrate') { // руки вгору, підстрибує
-        const w = Math.sin(nowMs / 90);
-        P.aL.sh.rotation.x = -2.8 + w * 0.25; P.aR.sh.rotation.x = -2.8 - w * 0.25; P.aL.el.rotation.x = P.aR.el.rotation.x = 0;
-        P.g.position.y = Math.abs(Math.sin(nowMs / 160)) * 0.22;
+        g.rotation.x = 1.45 * k2; g.position.y = 0.05; P.aL.sh.rotation.x = P.aR.sh.rotation.x = -1.6 * k2;
+      } else if (A.type === 'throw') { // вкидання: м'яч за голову, прогин — і кидок обома руками
+        const back2 = t < 0.55 ? ease(t / 0.55) : 1 - ease(Math.min(1, (t - 0.55) / 0.15));
+        const arms = t < 0.55 ? -2.6 - 0.5 * ease(t / 0.55) : -3.1 + 1.4 * ease(Math.min(1, (t - 0.55) / 0.2));
+        P.aL.sh.rotation.set(arms, 0, 0.15); P.aR.sh.rotation.set(arms, 0, -0.15); P.aL.el.rotation.set(-1.2 * back2, 0, 0); P.aR.el.rotation.set(-1.2 * back2, 0, 0);
+        spine.rotation.x = -0.3 * back2 + 0.25 * bump(t, 0.55, 1); P.headG.rotation.set(-0.15, 0, 0);
+        P.lL.hip.rotation.x = -0.3; P.lR.hip.rotation.x = 0.25; P.lL.knee.rotation.x = 0.15; P.lR.knee.rotation.x = 0.35;
+      } else if (A.type === 'celebrate') { // святкування: у кожного свій стиль
+        const w = Math.sin(nowMs / 90), kind = P.hash % 3, inn = ease(Math.min(1, t * 6));
+        if (kind === 0) { // руки вгору, підстрибує
+          P.aL.sh.rotation.set(-2.8 + w * 0.25, 0, 0); P.aR.sh.rotation.set(-2.8 - w * 0.25, 0, 0); P.aL.el.rotation.x = P.aR.el.rotation.x = 0;
+          g.position.y = Math.abs(Math.sin(nowMs / 160)) * 0.22;
+        } else if (kind === 1) { // «літак»: руки в сторони, нахил
+          P.aL.sh.rotation.set(0, 0, -1.45 * inn); P.aR.sh.rotation.set(0, 0, 1.45 * inn); P.aL.el.rotation.x = P.aR.el.rotation.x = 0;
+          g.rotation.z = 0.3 * Math.sin(nowMs / 400) * inn;
+        } else { // ковзання на колінах, руки вгору й у сторони
+          const kn = ease(Math.min(1, t * 4));
+          P.lL.hip.rotation.x = P.lR.hip.rotation.x = 0.15 * kn; P.lL.knee.rotation.x = P.lR.knee.rotation.x = 1.55 * kn;
+          g.position.y = -0.4 * kn; spine.rotation.x = -0.35 * kn; P.headG.rotation.x = -0.4 * kn;
+          P.aL.sh.rotation.set(-2.3 * kn, 0, -0.6 * kn); P.aR.sh.rotation.set(-2.3 * kn, 0, 0.6 * kn); P.aL.el.rotation.x = P.aR.el.rotation.x = -0.2;
+        }
       }
     }
 
@@ -422,7 +540,7 @@
       const [fill2, trim] = inf.gk ? GK_KIT[inf.k] : opts.kit[inf.k];
       const shorts = lum(fill2) > 0.75 ? (lum(trim) > 0.75 ? '#1d2735' : trim) : inf.gk ? '#1d1d1d' : (lum(trim) < 0.2 ? trim : '#f2f2f2');
       const P = makeFigure(id, { shirt: fill2, trim, shorts, socks: inf.gk ? '#1d1d1d' : fill2, num: inf.num });
-      P.k = inf.k;
+      P.k = inf.k; P.gk = !!inf.gk;
       players.set(id, P);
       return P;
     }
@@ -508,7 +626,12 @@
       nowMs = lastShow;
       for (const fr of [nf]) if (fr.a && !seenActs.has(fr)) { seenActs.add(fr); for (const [id, type, a, b] of fr.a) startAct(id, type, a, b); }
       const h = fr0 > 0.5 ? nf.h : f.h;
-      if (h !== B.holder) { if (B.holder) { B.last = B.holder; B.lastAt = performance.now(); } B.holder = h; }
+      if (h !== B.holder) {
+        if (B.holder) { B.last = B.holder; B.lastAt = performance.now(); }
+        B.holder = h;
+        const P = h != null && players.get(h);
+        if (P && !P.act && !P.gk) startAct(h, 'trap', 0, 0); // прийом: нога назустріч м'ячу
+      }
     }
     /** Позиції в момент між кадрами: гравці — по прямій, м'яч — за проміжними точками удару (якщо є). */
     function place(now) {
@@ -584,6 +707,19 @@
         o.tx = o.coach ? clamp(B.x * 0.08 + (o.tx > 0 ? 6 : -6), -12, 12) : o.tx;
         if (o.coach) o.face = Math.atan2(B.x - o.x, B.z - o.z);
         animate(o, dt, kk);
+      }
+      // м'яч у гравця: котиться перед ногами (на швидкості — далі, з поштовхами), у воротаря — в руках, при вкиданні — над головою
+      const HP = B.holder != null ? players.get(B.holder) : null;
+      if (HP && HP.g.visible && HP.x != null && B.ty < 0.6) {
+        const fx = Math.sin(HP.head), fz = Math.cos(HP.head);
+        const thr = HP.act && HP.act.type === 'throw' ? (now - HP.act.t0) / HP.act.dur : -1;
+        if (thr >= 0 && thr < 0.68) { B.tx = HP.x - fx * 0.12; B.tz = HP.z - fz * 0.12; B.ty = 2.15 - 0.25 * Math.sin(Math.PI * Math.min(1, thr / 0.55)); }
+        else if (HP.gk && !(HP.act && HP.act.type === 'kick')) { B.tx = HP.x + fx * 0.32; B.tz = HP.z + fz * 0.32; B.ty = 1.12; }
+        else {
+          const md = HP.speed > 0.5 ? HP.moveDir ?? HP.head : HP.head, mx = Math.sin(md), mz = Math.cos(md);
+          const d = 0.38 + Math.min(1.3, HP.speed * 0.12) * (0.45 + 0.55 * Math.abs(Math.sin(HP.phase * 0.5)));
+          B.tx = HP.x + mx * d; B.tz = HP.z + mz * d; B.ty = 0.22;
+        }
       }
       // м'яч: котиться й обертається
       const bk = 1 - Math.exp(-dt * 40);
