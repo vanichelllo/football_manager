@@ -126,7 +126,7 @@
   const RATIO_REF = 1;
   const BASE_Q = 0.073;
   const FINISH_K = 1.18; // калібрування реалізації відносно воротаря
-  const SIM_QK = 0.5; // калібрування реалізації в детальному рушії (js/sim.js)
+  const SIM_QK = 0.45; // калібрування реалізації в детальному рушії (js/sim.js)
 
   // ваги ролей і варіантів — масивами (рахується дуже часто: підбір складу перебирає всі схеми)
   const W_ENTRIES = new Map();
@@ -591,8 +591,8 @@
         }
         if (sim) { // детальний рушій сам розіграє, що далі: кутовий, відскок у штрафному, воротар з м'ячем, від воріт; текст — під картинку
           const han = gkX ? gkX.p.attrs.han || 10 : 10;
-          const follow = out === 'saved' ? (R.chance(0.05 + Math.max(0, 12 - han) * 0.01) ? 'parry' : R.chance(0.66) ? 'corner' : 'catch')
-            : out === 'blocked' ? (R.chance(0.66) ? 'corner' : 'loose') : out === 'wide' ? (R.chance(0.15) ? 'corner' : 'gk') : 'loose';
+          const follow = out === 'saved' ? (R.chance(0.05 + Math.max(0, 12 - han) * 0.01) ? 'parry' : R.chance(0.36) ? 'corner' : 'catch')
+            : out === 'blocked' ? (R.chance(0.4) ? 'corner' : 'loose') : out === 'wide' ? (R.chance(0.08) ? 'corner' : 'gk') : 'loose';
           const SAY = {
             saved: { corner: ['{gk} відбиває на кутовий.', 'Сейв! {gk} переводить м’яч за лінію воріт — кутовий.', 'Чудовий сейв {gkG} — кутовий!'],
               catch: ['Сейв! {gk} на місці.', '{gk} забирає м’яч у руки.', 'Воротар {gk} рятує команду й накриває м’яч!', 'Чудовий сейв {gkG}!'],
