@@ -231,7 +231,7 @@
       } else if (pr.kind === 'contract') { if ((p.contract || 0) > (pr.contract0 || 0)) kept = true; else if (S.year * 100 + S.week >= pr.y * 100 + pr.due) kept = false; }
       if (kept == null) { keep.push(pr); continue; }
       const nm = p.name;
-      if (kept) { addMorale(p, 6); p.trust = (p.trust || 0) + 1; news.push(`${nm}: обіцянку виконано (${TALK[pr.kind].label.toLowerCase()}). Гравець задоволений.`); }
+      if (kept) { addMorale(p, 6); p.trust = (p.trust || 0) + 1; news.push(`${nm}: обіцянку виконано (${TALK[pr.kind].label.toLowerCase()}). «Тренер дотримав слова — тепер моя черга віддячити на полі.»`); }
       else {
         addMorale(p, -15); p.trust = (p.trust || 0) - 1;
         if (FM.morale.status(W, p) !== 'youth') p.wantsOut = true;

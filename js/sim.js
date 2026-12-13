@@ -586,7 +586,7 @@
       const res = g0 && typeof g0 === 'object' ? g0 : { goal: !!g0, out: g0 ? 'goal' : 'saved' };
       ball.hold = null; x.carry = null;
       act2(x, kind === 'header' ? 'head' : 'kick', 0, 1);
-      const end = shotAnim(t, x, res.out, kind === 'header', res.follow, null, res);
+      const end = shotAnim(t, x, res.out === 'var' ? 'goal' : res.out, kind === 'header', res.follow, null, res);
       return afterShot(t, x, res, end);
     }
     /** Що після удару: гол — святкування й розіграш з центру; кутовий; відскок (м'яч живий); воротар з м'ячем; від воріт. */
@@ -594,6 +594,8 @@
       const o = sides[1 - t.k];
       if (res.goal) { recordReplay(); celebrate(t, x, end.t); return deadBall('kick', o, L / 2, WD / 2, end.t - clock + 26 + R.int(10)); }
       const f = res.follow;
+      // VAR скасував гол: м'яч у сітці, гравці святкують, перевірка — і штрафний на користь оборони
+      if (f === 'var' || res.out === 'var') { celebrate(t, x, end.t); return deadBall('gk', o, X(o.k, 11), WD / 2, end.t - clock + 40 + R.int(15)); }
       if (f === 'corner') return spDead('corner', t, { side: end.py < WD / 2 ? 0 : 1, delay: end.t - clock + 8 + R.int(5) });
       if (f === 'parry' || f === 'loose') { // м'яч живий: хто перший до відскоку
         ball.dead = 0; ball.restart = null; ball.hold = null;

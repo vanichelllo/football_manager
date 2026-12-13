@@ -50,6 +50,29 @@
     try { root.localStorage.setItem(KEY, on ? '1' : '0'); } catch (_) { /* приватне вікно */ }
     if (!on) ambient(false);
   }
-  FM.sound = { get on() { return on; }, set, whistle, goal, chance, ambient };
+  /** Фанфари трофею: висхідне арпеджіо мідних (синтез) і вибух трибун. */
+  function fanfare() {
+    const c = on && ac(); if (!c) return;
+    const notes = [523.25, 659.25, 783.99, 1046.5, 783.99, 1046.5];
+    notes.forEach((fq, i) => {
+      const t = c.currentTime + i * (i < 4 ? 0.16 : 0.22), len = i === notes.length - 1 ? 1.3 : 0.2;
+      for (const [type, mul, vol] of [['sawtooth', 1, 0.05], ['square', 2, 0.02]]) {
+        const o = c.createOscillator(), g = c.createGain(), f = c.createBiquadFilter();
+        o.type = type; o.frequency.value = fq * mul; f.type = 'lowpass'; f.frequency.value = 2400;
+        g.gain.setValueAtTime(0, t); g.gain.linearRampToValueAtTime(vol, t + 0.03); g.gain.setValueAtTime(vol, t + len - 0.08); g.gain.linearRampToValueAtTime(0, t + len);
+        o.connect(f); f.connect(g); g.connect(c.destination); o.start(t); o.stop(t + len + 0.05);
+      }
+    });
+    noise(c, 5, 700, 0.6, 0.35, 0.4, 2.5);
+  }
+  /** Розчарований гул трибун (скасований гол, виліт). */
+  const groan = () => { const c = on && ac(); if (c) noise(c, 1.8, 260, 0.8, 0.2, 0.15, 1.2); };
+  /** Напруга матчу 0–1: фоновий гул трибун голоснішає (кінцівка, тиск біля воріт). */
+  function tension(x) {
+    if (!crowd || !ctx) return;
+    const v = 0.035 + 0.075 * Math.max(0, Math.min(1, x));
+    try { crowd.g.gain.cancelScheduledValues(ctx.currentTime); crowd.g.gain.setTargetAtTime(v, ctx.currentTime, 0.9); } catch (_) { /* старий браузер */ }
+  }
+  FM.sound = { get on() { return on; }, set, whistle, goal, chance, ambient, fanfare, groan, tension };
   if (typeof module !== 'undefined' && module.exports) module.exports = FM;
 })(typeof window !== 'undefined' ? window : globalThis);

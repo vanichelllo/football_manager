@@ -240,6 +240,45 @@
     return { formation, xi, bench: bench.slice(0, 9) };
   }
 
+  /**
+   * Склад на матч за політикою ротації (як помічник у FM, коли він обирає склад):
+   *  fixed — ваш склад як є (недоступних замінює найкращий вільний);
+   *  best — найсильніший склад саме на цей матч: з урахуванням свіжості, без виснажених;
+   *  rotate — ваш склад, але втомлені (свіжість < 82%) відпочивають, якщо є гідна заміна;
+   *  heavy — активна ротація: відпочивають усі нижче 90%, а з явно слабшим суперником — і троє лідерів.
+   * ctx: { easy } — суперник явно слабший. Повертає id гравців по позиціях схеми.
+   */
+  const ROTATION = { best: { thr: 72, keep: 0 }, rotate: { thr: 82, keep: 0.78 }, heavy: { thr: 90, keep: 0.68 } };
+  function rotateIds(players, formation, tac, mode, ctx = {}) {
+    const R = ROTATION[mode];
+    if (!R) return tac && tac.ids;
+    const slots = slotsFor(formation, tac), fitOf = (p) => (p.fitness == null ? 100 : p.fitness);
+    const eff = (p, sl) => slotValue(p, sl) * (0.8 + 0.2 * Math.min(100, fitOf(p)) / 100); // втома знецінює
+    const byId = new Map(players.map((p) => [p.id, p]));
+    const base = mode === 'best' ? [] : (tac && tac.ids) || [];
+    const rest = new Set();
+    if (mode === 'heavy' && ctx.easy) {
+      base.map((id) => byId.get(id)).filter((p) => p && p.roles[0] !== 'GK').sort((a, b) => b.ca - a.ca).slice(0, 3).forEach((p) => rest.add(p.id));
+    }
+    const ok = (p) => fitOf(p) >= R.thr && !rest.has(p.id);
+    const ids = new Array(slots.length).fill(null), used = new Set();
+    slots.forEach((sl, i) => { const p = byId.get(base[i]); if (p && !used.has(p.id) && ok(p)) { ids[i] = p.id; used.add(p.id); } });
+    // решта позицій — спершу найдефіцитніші; кандидати — свіжі, інакше хто завгодно
+    const have = {};
+    for (const p of players) if (ok(p)) have[p.roles[0]] = (have[p.roles[0]] || 0) + 1;
+    const order = slots.map((_, i) => i).filter((i) => !ids[i]).sort((i, j) => (have[slots[i].role] || 0) - (have[slots[j].role] || 0));
+    for (const i of order) {
+      const sl = slots[i], was = byId.get(base[i]);
+      let best = null, bv = -1;
+      for (const p of players) { if (used.has(p.id) || !ok(p)) continue; const v = eff(p, sl); if (v > bv) { bv = v; best = p; } }
+      // гідної заміни немає — грає основний (навіть утомлений), якщо він доступний
+      if (was && !used.has(was.id) && (!best || bv < eff(was, sl) * R.keep)) best = was;
+      if (!best) for (const p of players) { if (used.has(p.id)) continue; const v = eff(p, sl); if (v > bv || !best) { bv = v; best = p; } }
+      if (best) { ids[i] = best.id; used.add(best.id); }
+    }
+    return ids;
+  }
+
   /** Схема, у якій склад найсильніший (для суперників і автопідбору). */
   function bestFormation(players) {
     let best = '4-3-3', bv = -1;
@@ -421,6 +460,7 @@
     // коментар перебігу гри: не частіше за раз на ~півхвилини, той самий вид для команди — раз на 2,5 хвилини
     let playAt = -1e9; const playKind = new Map();
     const RC = FM.rng(String(opts.seed) + ':talk'); // окремі випадковості для слів коментатора — не змінюють перебіг матчу
+    const RV = FM.rng(String(opts.seed) + ':var'); // VAR: окреме зерно — матчі без перевірок ідуть так само, як раніше
     const talk = (key, v) => { const l = usable(T[key], v); return l.length ? fill(RC.pick(l), v) : ''; };
     const play = (t, key, vars, secNow, force) => {
       const k2 = (t ? t.k : 'n') + key, now = secNow;
@@ -536,7 +576,7 @@
       if (goal) {
         t.stats.goals++; t.stats.onTarget++; tPerf.goals++; t.stats.spGoals++;
         if (gkX) o.perf.get(gkX.p.id).conceded++;
-        say(min, 'goal', t, 'penGoal', { p: name(tk.p) }, shotMeta('goal'));
+        say(min, 'goal', t, 'penGoal', { p: name(tk.p) }, { ...shotMeta('goal'), pid: tk.p.id });
       } else {
         if (gkX && saved) o.perf.get(gkX.p.id).saves++;
         say(min, 'miss', t, [fill(T.penMiss[saved ? 0 : 1], { p: name(tk.p), gk: gkName })], {}, shotMeta('pen'));
@@ -552,8 +592,19 @@
       const lead = fill(R.pick(usable(T[kind], vars)), vars);
       t.stats.xg += q;
       const goal = R.chance(q);
-      logShot(t, kind, q, goal);
+      // VAR (лише голи з гри): ~4% скасовують — офсайд, фол чи рука в атаці; частину перевіряють і зараховують
+      const openPlay = !spKind && !!gkX && kind !== 'corner' && kind !== 'freekick' && kind !== 'pen';
+      const varOff = goal && openPlay && !opts.noVar && RV.chance(VAR_OFF);
+      const varOk = goal && openPlay && !varOff && !opts.noVar && RV.chance(0.07);
+      logShot(t, kind, q, goal && !varOff);
       if (assister) t.perf.get(assister.p.id).keyPasses = (t.perf.get(assister.p.id).keyPasses || 0) + 1;
+      if (varOff) {
+        t.stats.onTarget++;
+        const why = RV.pick(['офсайд — плече було попереду', 'фол в атаці перед ударом', 'гра рукою під час прийому', 'офсайд на початку атаки']);
+        say(min, 'var', t, [lead, ` М’яч у сітці! ${vars.p} біжить святкувати… Але арбітр прикладає руку до вуха — перевірка VAR. Довгі секунди… Гол скасовано: ${why}.`], {}, { ...shotMeta('var'), pid: shooter.p.id, why });
+        lastShot = { shooter, assister, out: 'var', goal: false, kind, follow: 'var' };
+        return false;
+      }
       if (goal) {
         t.stats.goals++; t.stats.onTarget++; sPerf.goals++;
         if (kind === 'corner' || kind === 'freekick' || spKind === 'fkcross') t.stats.spGoals++;
@@ -564,9 +615,10 @@
         if (spKind === 'gk') wow = ` ВОРОТАР ЗАБИВАЄ! ${vars.p} прибіг на кутовий — і головою в сітку! Неймовірно!`;
         else if (kind === 'solo' && q < 0.06) wow = ' Неймовірний удар здалеку — кандидат на гол сезону!';
         else if (kind === 'header' && R.chance(0.05)) wow = ' Удар через себе! Стадіон шаленіє!';
-        const meta = shotMeta('goal');
+        const meta = shotMeta('goal'); meta.pid = shooter.p.id;
         if (wow) meta.special = spKind === 'gk' ? 'gk' : 'wonder';
-        say(min, 'goal', t, [lead, ' ', fill(R.pick(usable(T.goal, vars)), vars), assister ? fill(R.pick(usable(T.goalAssist, vars)), vars) : '', wow, goalContext(t, sPerf, vars)], {}, meta);
+        if (varOk) meta.varOk = true;
+        say(min, 'goal', t, [lead, ' ', fill(R.pick(usable(T.goal, vars)), vars), assister ? fill(R.pick(usable(T.goalAssist, vars)), vars) : '', wow, goalContext(t, sPerf, vars), varOk ? ' Арбітр перевіряє взяття воріт на VAR… Гол зараховано!' : ''], {}, meta);
         lastShot = { shooter, assister, out: 'goal', goal: true, kind };
         if (sPerf.goals === 3) say(min, 'info', t, [`ХЕТ-ТРИК! ${vars.p} забиває втретє в цьому матчі!`]);
         momentum(t, o);
@@ -578,7 +630,7 @@
           const op = o.perf.get(og.p.id); op.og = (op.og || 0) + 1;
           if (gkX) o.perf.get(gkX.p.id).conceded++;
           ownGoals[t.k]++;
-          say(min, 'goal', t, [lead, ` М'яч рикошетить від ${G(og.p) || name(og.p)} — і в сітку! Автогол.`], {}, { ...shotMeta('goal'), og: true });
+          say(min, 'goal', t, [lead, ` М'яч рикошетить від ${G(og.p) || name(og.p)} — і в сітку! Автогол.`], {}, { ...shotMeta('goal'), og: true, pid: og.p.id });
           lastShot = { shooter, assister, out: 'goal', goal: true, kind, og };
           return true;
         }
@@ -1284,9 +1336,11 @@
 
   /** Зіграти матч від початку до кінця. */
   function play(opts) { return create(opts).result(); }
+  const VAR_OFF = 0.06;
 
   Object.assign(FM, { FORMATIONS, VARIANTS, INSTR, WEATHER, weatherFor, slotsFor, unitWeight, roleRating, fit, slotValue, pickLineup, lineupFromIds, bestFormation, lineupUnits,
     dutyOf, DUTY_UK,
+    rotateIds, ROTATION,
     match: { play, create, MENTALITY, PRESSING, PASSING, TACTIC_UK, FLUID_UK, SHOUTS, TEAM_TALKS, TALK_REACT_UK } });
   if (typeof module !== 'undefined' && module.exports) module.exports = FM;
 })(typeof window !== 'undefined' ? window : globalThis);
