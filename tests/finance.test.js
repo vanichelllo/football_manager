@@ -90,7 +90,7 @@ test('виліт: пункт контракту зменшує виплати; �
   // дуже незадоволений спонсор посеред контракту йде
   const { W: W2, state: s2 } = fresh();
   const d2 = F().choose(W2, s2, 'shirt', 'fixed');
-  d2.sat = 5;
+  d2.sat = 5; d2.goal = { kind: 'pos', n: 0 }; // ціль провалено
   const news = F().seasonEnd(W2, s2, {});
   assert.ok(news.some((t) => t.includes('достроково')));
   s2.season.year++;
@@ -155,4 +155,27 @@ test('кінець сезону після підвищень і вильоті�
   assert.throws(() => FM.season.table(state.season, W, lg), 'таблицю минулого сезону вже не порахувати');
   const news = F().seasonEnd(W, state, { table });
   assert.ok(news.some((t) => t.includes('виконано')));
+});
+
+test('передсезонне турне: варіанти за масштабом клубу, гроші, свіжість, спонсор; раз на сезон', () => {
+  require('../js/tour.js');
+  const { W, state } = fresh('Shakhtar Donetsk');
+  state.season.week = 0;
+  assert.ok(FM.tour.pending(W, state));
+  const ids = FM.tour.offers(W, state).map((o) => o.id);
+  assert.ok(ids.includes('camp') && ids.includes('home'));
+  const tier = F().climate(W, state).tier;
+  assert.strictEqual(ids.includes('usa'), tier >= 2);
+  F().choose(W, state, 'shirt', 'fixed');
+  const sat0 = F().active(state, 'shirt').sat;
+  const c = W.club(state.clubId), b0 = c.balance, p = W.squad(state.clubId).find((x) => !x.loan);
+  p.fitness = 90;
+  const pick = ids.includes('asia') ? 'asia' : 'camp';
+  const r = FM.tour.choose(W, state, pick);
+  assert.ok(r.ok && r.fam > 0);
+  if (pick === 'asia') {
+    assert.ok(c.balance > b0 && p.fitness < 90 && F().active(state, 'shirt').sat > sat0);
+  } else assert.ok(c.balance < b0 && p.fitness > 90);
+  assert.ok(!FM.tour.pending(W, state), 'вдруге цього сезону не пропонують');
+  assert.ok(!FM.tour.choose(W, state, 'nope').ok);
 });

@@ -115,12 +115,25 @@
     press: { label: 'Прес-конференції', hint: 'Асистент відповідає журналістам стримано.', def: false },
     friendlies: { label: 'Передсезонні товариські', hint: 'Асистент грає їх сам, «Продовжити» не зупиняється.', def: false },
     youth: { label: 'Контракти молоді', hint: 'Асистент продовжує контракти гравців до 21 року, що спливають, на вимогу гравця.', def: false },
+    core: { label: 'Контракти основи', hint: 'Асистент продовжує контракти 16 найсильніших гравців (до 32 років), що спливають наприкінці сезону, на вимогу гравця.', def: false },
     lowOffers: { label: 'Дешеві пропозиції', hint: 'Асистент відхиляє пропозиції за ваших гравців, нижчі за 85% ціни.', def: false },
   };
   const delegated = (state, k) => { const d = state.deleg || {}; return k in d ? !!d[k] : DELEGATE[k].def; };
   /** Тижневі доручення: контракти молоді, дешеві пропозиції. Повертає новини. */
+  /** Продовжити контракти гравців основи, що спливають цього сезону. Повертає новини. */
+  function renewCore(W, state) {
+    const S = state.season, news = [];
+    const top = new Set(W.squad(state.clubId).filter((p) => !p.loan).sort((a, b) => b.ca - a.ca).slice(0, 16).map((p) => p.id));
+    for (const p of W.squad(state.clubId)) {
+      if (!top.has(p.id) || (W.age(p) ?? 25) > 32 || (p.contract || 9999) > S.year) continue;
+      const demand = FM.market.renewDemand(W, p);
+      if (FM.market.renew(W, state, p, demand, (W.age(p) ?? 25) <= 28 ? 3 : 2).ok) news.push(`Асистент продовжив контракт ${p.name} до ${p.contract} (${demand} тис. €/тиж.).`);
+    }
+    return news;
+  }
   function delegateWeek(W, state) {
     const S = state.season, news = [];
+    if (delegated(state, 'core')) news.push(...renewCore(W, state));
     if (delegated(state, 'youth')) for (const p of W.squad(state.clubId)) {
       if ((W.age(p) ?? 25) > 21 || p.loan || (p.contract || 9999) > S.year + 1) continue;
       const demand = FM.market.renewDemand(W, p);
@@ -136,6 +149,6 @@
     return news;
   }
 
-  FM.routine = { TEMPLATES, SESSIONS, DAYS, DAY_UK, auto, aggregate, prepBoost, canMentor, canLearn, pairs, assign, suggest, mentorWeek, growthMult, MAX_PER_MENTOR, DELEGATE, delegated, delegateWeek };
+  FM.routine = { TEMPLATES, SESSIONS, DAYS, DAY_UK, auto, aggregate, prepBoost, canMentor, canLearn, pairs, assign, suggest, mentorWeek, growthMult, MAX_PER_MENTOR, DELEGATE, delegated, delegateWeek, renewCore };
   if (typeof module !== 'undefined' && module.exports) module.exports = FM;
 })(typeof window !== 'undefined' ? window : globalThis);

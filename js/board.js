@@ -99,11 +99,11 @@
       const [g1, g2] = mine.h === state.clubId ? mine.s : [mine.s[1], mine.s[0]];
       const opp = mine.h === state.clubId ? mine.a : mine.h;
       const diff = W.clubLevel(opp) - W.clubLevel(state.clubId); // > 0 — суперник сильніший
-      const res = g1 > g2 ? 2.2 + Math.max(0, diff) * 0.05 : g1 === g2 ? 0.3 + diff * 0.04 : -2.2 + Math.max(0, diff) * 0.06;
+      const res = g1 > g2 ? 2.2 + Math.max(0, diff) * 0.05 : g1 === g2 ? 0.3 + diff * 0.04 : Math.min(-0.8, -2.2 + Math.max(0, diff) * 0.06); // поразка коштує завжди
       b.conf += res;
     }
     const { pos } = position(W, S, state.clubId);
-    if (S.week >= FM.cal.at(S, 6) && mine) b.conf += Math.max(-1.6, Math.min(1.2, (b.target.pos - pos) * 0.25));
+    if (S.week >= FM.cal.at(S, 6) && mine) b.conf += Math.max(-2.5, Math.min(1.2, (b.target.pos - pos) * (pos > b.target.pos ? 0.5 : 0.25))); // нижче цілі — важить більше
     if (W.club(state.clubId).balance < 0) b.conf -= 1;
     b.conf = Math.max(0, Math.min(100, Math.round(b.conf * 10) / 10));
     // довгий контракт — правління терплячіше
@@ -121,7 +121,7 @@
         const c = W.club(row.id);
         const prize = r4(c.income0 * 52 * 0.15 * (1 - i / (t.length - 1)));
         if (!(FM.duo && FM.duo.second)) c.balance = r4(c.balance + prize); // за другого тренера — лише запис, гроші вже нараховано
-        if (c.id === state.clubId) b.fin.prize = prize;
+        if (c.id === state.clubId) b.fin.prize = r4((b.fin.prize || 0) + prize); // додати до кубкових і єврокубкових, а не затерти
       });
     }
     const { pos } = position(W, S, state.clubId);

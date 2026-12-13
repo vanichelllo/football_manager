@@ -215,7 +215,7 @@
     let total = 0;
     for (const d of all(state)) {
       total += pay(W, state, d, r4(d.perWeek * (d.cut ? 1 - d.rel : 1) * k + (won ? d.win || 0 : 0)));
-      if (won) d.sat = clamp((d.sat ?? 60) + 0.5);
+      if (won) d.sat = clamp((d.sat ?? 60) + 0.3);
     }
     return r4(total);
   }
@@ -240,11 +240,12 @@
       const d = active(state, slot);
       if (!d) continue;
       const parts = [];
+      d.sat = 60 + ((d.sat ?? 60) - 60) * 0.5; // минулі заслуги забуваються: стабільно виконана ціль тримає ~83, провал — ~33
       if (info.trophies && d.trophy) { const x = pay(W, state, d, r4(d.trophy * info.trophies)); d.sat = clamp(d.sat + 12 * info.trophies); if (x) parts.push(`бонус за трофеї ${M(x)}`); }
       if (info.euro && d.euro) { pay(W, state, d, d.euro); d.sat = clamp(d.sat + 8); parts.push(`бонус за єврокубки ${M(d.euro)}`); }
       const pr = progress(W, state, d, info.table);
       if (pr) {
-        if (pr.ok) { pay(W, state, d, d.goalBonus); d.sat = clamp(d.sat + 18); parts.push(`ціль «${pr.text}» виконано${d.goalBonus ? ` — бонус ${M(d.goalBonus)}` : ''}`); }
+        if (pr.ok) { pay(W, state, d, d.goalBonus); d.sat = clamp(d.sat + 10); parts.push(`ціль «${pr.text}» виконано${d.goalBonus ? ` — бонус ${M(d.goalBonus)}` : ''}`); }
         else { d.sat = clamp(d.sat - 15); parts.push(`ціль «${pr.text}» не виконано (${pr.status})`); }
       }
       d.sat = clamp(d.sat + (fansMood - 60) / 8);
@@ -262,7 +263,7 @@
           state.spRenew[slot] = { y: S.year + 1, name: d.name, tier: d.tier, type: d.type, raise, sat: d.sat };
           out.push(`${who} хоче продовжити контракт${raise > 1 ? ` з надбавкою ${Math.round((raise - 1) * 100)}%` : ''}. Пропозиція — у розділі «Правління».`);
         } else out.push(`${who} не продовжує контракт: спонсор ${satLabel(d.sat)} співпрацею. Пакет вільний — шукайте нового партнера.`);
-      } else if (d.sat < 15) {
+      } else if (d.sat < 25) {
         delete deals(state)[slot];
         out.push(`${who} скористався правом достроково розірвати контракт: сезон його розчарував. Пакет вільний.`);
       }

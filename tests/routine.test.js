@@ -63,3 +63,18 @@ test('доручення: асистент продовжує контракти
   assert.ok(news.length >= 2);
   assert.strictEqual(FM.routine.delegated(state, 'training'), true, 'розклад типово складає асистент');
 });
+
+test('доручення «Контракти основи»: продовжує гравців основи до 32, старших і запасних — ні', () => {
+  const W = FM.createWorld(db);
+  const club = [...W.clubs.values()].find((c) => c.nameEn === 'Coventry City');
+  const state = { clubId: club.id, season: FM.season.create(W, 'core'), deleg: { core: true } };
+  FM.market.init(W, state);
+  const sq = W.squad(club.id).filter((p) => !p.loan).sort((a, b) => b.ca - a.ca);
+  const y = state.season.year;
+  const star = sq[0], vet = sq.slice(0, 16).find((p) => (W.age(p) ?? 0) > 32), sub = sq[sq.length - 1];
+  for (const p of [star, vet, sub]) if (p) p.contract = y;
+  const news = FM.routine.delegateWeek(W, state);
+  assert.ok(star.contract > y && news.some((t) => t.includes(star.name)));
+  if (vet) assert.strictEqual(vet.contract, y, 'ветерана за 32 — рішення за тренером');
+  if (sq.length > 16) assert.strictEqual(sub.contract, y, 'запасний — рішення за тренером');
+});

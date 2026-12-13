@@ -1143,3 +1143,8 @@ ul.stakes li.gold span:last-child { font-weight: 700; }
 .sp-free .tag { margin-left: 0.35rem; color: var(--accent); border-color: var(--accent); }
 .sp-ffp { margin-top: 0.8rem; padding-top: 0.6rem; border-top: 1px solid var(--line); }
 .sp-ffp .msg-bad { margin: 0.4rem 0; }
+
+/* Передсезонне турне */
+.tour-opts { margin: 0.4rem 0 0.2rem; padding-left: 1.1rem; }
+.tour-opts li { display: block; margin: 0.3rem 0; border: 0; padding: 0; }
+.tour-act { flex-wrap: wrap; }

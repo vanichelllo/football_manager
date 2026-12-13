@@ -3694,12 +3694,21 @@
     if (kind === 'after') return 'Чемпіонат вашої ліги завершено';
     return null;
   }
+  /** Обрати передсезонне турне: наслідки й зіграність поточної схеми. */
+  function tourPick(id, quiet) {
+    const r = FM.tour.choose(W, state, id);
+    if (r.ok && r.fam) { const fam = familiarity(), f = myTactics().formation; fam[f] = Math.min(100, (fam[f] || 30) + r.fam); }
+    if (r.text) FM.market.news(state, quiet && r.ok ? 'Асистент вирішив за вас: ' + r.text : r.text, 'club');
+    if (!quiet) { saveGame(); render(); }
+    return r;
+  }
   /** Що потребує відповіді людини (як листи з дією у FM). */
   function needsAction() {
     const S = state.season, out = [];
     for (const o of state.offers || []) { const p = W.player(o.pid); if (p && p.club === state.clubId && !o.seen) out.push({ kind: 'offer', o, p }); }
     for (const p of W.squad(state.clubId)) if (p.wantsOut && p.wantsOutAck !== S.year) out.push({ kind: 'unhappy', p });
     { const free = FM.finance.ORDER.filter((x) => !FM.finance.active(state, x)); if (free.length && state.sponsorLater !== S.year && S.week <= 4) out.push({ kind: 'sponsor', free }); }
+    if (FM.tour.pending(W, state) && state.tourLater !== S.year) out.push({ kind: 'tour' });
     if (state.evPending) out.push({ kind: 'event' });
     return out;
   }
@@ -3891,7 +3900,7 @@
         el('div.field', [el('label', { for: 'h-until' }, 'Як довго'), el('select', { id: 'h-until', onchange: (e) => { holi.until = e.target.value; } }, opts.map(([v, t]) => el('option', { value: v, selected: holi.until === v || null }, t)))]),
         el('div.field', [el('label', { for: 'h-off' }, 'Пропозиції за ваших гравців'), el('select', { id: 'h-off', onchange: (e) => { holi.offers = e.target.value; } }, [
           ['reject', 'Відхиляти всі'], ['surplus', 'Продавати лише запасних (не з перших 16), якщо пропонують не менше ціни'], ['all', 'Приймати, якщо пропонують на 30% більше ціни (крім основи)']].map(([v, t]) => el('option', { value: v, selected: holi.offers === v || null }, t)))]),
-        el('p.muted', 'Незадоволених гравців асистент вислухає й лишить у команді; спонсора, якщо ще не обрано, підпише стабільного.'),
+        el('p.muted', 'Незадоволених гравців асистент вислухає й лишить у команді; контракти гравців основи, що спливають, продовжить; вільні спонсорські пакети підпише.'),
         el('div.actions', [el('button.btn.primary', { type: 'button', onclick: () => { go('fixtures'); quickRun({ holiday: { ...holi } }); } }, 'Їхати у відпустку')])]),
     ];
   }
@@ -3905,6 +3914,8 @@
       if (ok) { acceptOffer(o); quick.sold.push(`${nameOf(p)} (${M(o.fee)})`); } else rejectOffer(o);
     }
     for (const p of W.squad(state.clubId)) if (p.wantsOut) p.wantsOutAck = S.year;
+    for (const t of FM.routine.renewCore(W, state)) FM.market.news(state, t, 'players'); // інакше основа піде безкоштовно
+    if (FM.tour.pending(W, state)) { if (!tourPick('camp', true).ok) tourPick('home', true); }
     for (const d of FM.finance.autoSign(W, state)) FM.market.news(state, `Асистент підписав спонсора: ${FM.finance.SLOTS[d.slot].label} — ${d.name}.`, 'club');
     if (state.evPending) { const r = FM.events.answer(W, state, 0, nameOf); if (r) FM.market.news(state, '🎲 Асистент вирішив за вас: ' + r, 'club'); }
   }
@@ -4481,7 +4492,7 @@
     const runners = Object.fromEntries(Object.keys(champions).map((l) => [l, (tables && tables[l] && tables[l][1]) || null]));
     Object.assign(state.cups, FM.cups.superCups(W, state.season, champions, cupWinners, runners));
     for (const c of Object.values(state.cups)) if (c.super && c.teams.includes(state.clubId)) FM.market.news(state, `${c.name}: ви зіграєте з ${clubName(W.club(c.teams.find((x) => x !== state.clubId)))} перед стартом сезону!`, 'match');
-    FM.cups.payParticipation(W, state);
+    const partFee = FM.cups.payParticipation(W, state);
     // відкладені переходи (домовилися «наприкінці сезону»): гравці приєднуються зараз
     for (const t of FM.tcentre.runFuture(W, state, (p, d) => {
       const me = W.club(state.clubId), now = FM.deals.upfront(d.fee, d.inst);
@@ -4502,6 +4513,7 @@
     if (verdict.fired) state.sacked = { reason: verdict.verdict, offers: FM.board.jobOffers(W, state, 3, 'end') };
     else {
       FM.board.initSeason(W, state);
+      if (partFee) state.board.fin.prize = partFee; // призові за участь у кубках нового сезону вже на рахунку — і в звіті сезону
       // після вдалого сезону — пропозиції від сильніших клубів
       const lvl = W.clubLevel(state.clubId);
       state.jobOffers = state.board.last && state.board.last.pos <= state.board.last.target
@@ -4804,6 +4816,13 @@
         return el('li.act', [el('span', ['🎲 ', pe.ask]), el('span.offer-btns', pe.opts.map(([label, hint], i) => el('button.btn' + (i === 0 ? '.primary' : ''), { type: 'button', title: hint, onclick: () => {
           const r = FM.events.answer(W, state, i, nameOf); if (r) FM.market.news(state, '🎲 ' + r, 'club'); done();
         } }, label)))]);
+      }
+      if (a.kind === 'tour') {
+        const M2 = FM.market.fmtM;
+        return el('li.act.tour-act', [el('span', [el('b', '✈️ Передсезонне турне. '), 'Як готуватися до сезону?',
+          el('ul.tour-opts', FM.tour.offers(W, state).map((o) => el('li', [el('b', `${o.icon} ${o.label}`), o.moneyM ? ` · +${M2(o.moneyM)}` : o.costM ? ` · −${M2(o.costM)}` : '', el('br'), el('small.muted', o.hint)])))]),
+          el('span.offer-btns', [...FM.tour.offers(W, state).map((o, i) => el('button.btn' + (i === 0 ? '.primary' : ''), { type: 'button', title: o.hint, onclick: () => tourPick(o.id) }, `${o.icon} ${o.label}`)),
+            el('button.btn.link', { type: 'button', onclick: () => { state.tourLater = S.year; done(); } }, 'Пізніше')])]);
       }
       if (a.kind === 'unhappy') return el('li.act', [el('span', [el('a', { href: '#player-' + a.p.id }, nameOf(a.p)), ` незадоволений (${a.p.mr || 'настрій'}) і просить поговорити або продати його.`]),
         el('span.offer-btns', [el('a.btn.primary', { href: '#player-' + a.p.id }, 'Поговорити'), el('button.btn', { type: 'button', onclick: () => { a.p.listed = true; a.p.wantsOutAck = S.year; FM.market.news(state, `${nameOf(a.p)} виставлений на трансфер на його прохання.`, 'players'); done(); } }, 'Виставити на продаж'),

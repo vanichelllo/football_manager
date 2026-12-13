@@ -74,3 +74,20 @@ test('єврокубки за таблицями минулого сезону',
     for (const id of tables[l.id].slice(0, a)) assert.ok(q.ucl.includes(id));
   }
 });
+
+test('єврокубкові призові: повні для великого клубу, у масштабі економіки — для малого; призові за участь у звіті', () => {
+  const ids = state.cups.ucl.teams;
+  for (const id of ids) { W.club(id).income0 = 0.1; W.club(id).balance = 10; } // ніби малий клуб: 5,2 млн на рік
+  const big = ids[0];
+  W.club(big).income0 = 5; // великий клуб — понад 18 млн на рік
+  assert.strictEqual(FM.cups.prizeK(W, 'ucl', big), 1);
+  const small = ids[1], k = FM.cups.prizeK(W, 'ucl', small);
+  assert.ok(Math.abs(k - 0.1 * 52 / 18) < 1e-9);
+  assert.strictEqual(FM.cups.prizeK(W, 'ukr', small), 1, 'внутрішні кубки — без множника');
+  const st = { clubId: small, season: state.season, cups: { ucl: state.cups.ucl }, board: { fin: { prize: 0 } } };
+  const b0 = W.club(small).balance, bb = W.club(big).balance;
+  const mine = FM.cups.payParticipation(W, st);
+  assert.ok(Math.abs(mine - Math.round(18 * k * 100) / 100) < 1e-9 && Math.abs(W.club(small).balance - b0 - mine) < 0.011);
+  assert.strictEqual(st.board.fin.prize, mine);
+  assert.ok(Math.abs(W.club(big).balance - bb - 18) < 0.011);
+});

@@ -74,7 +74,8 @@
     if (best) {
       pa(a, best.p.id).potm++;
       push(a, { t: 'potm', s: S.year, m: m.key, league, pid: best.p.id, club: best.p.club, txt: `${best.x[0]} матч., ${best.x[2]} гол., оцінка ${(best.x[1] / best.x[0] / 10).toFixed(2).replace('.', ',')}` });
-      out.push(`Гравець місяця (${MONTH_NOM[mi].toLowerCase()}), ${W.league(league).name}: ${name(best.p)} (${W.club(best.p.club).name}) — ${best.x[2]} гол., середня оцінка ${(best.x[1] / best.x[0] / 10).toFixed(1).replace('.', ',')}.${best.p.club === state.clubId ? ' Ваш гравець!' : ''}`);
+      const bc = best.p.club && W.club(best.p.club); // місяць міг захопити кінець сезону: гравець уже без клубу
+      out.push(`Гравець місяця (${MONTH_NOM[mi].toLowerCase()}), ${W.league(league).name}: ${name(best.p)} (${bc ? bc.name : 'тепер без клубу'}) — ${best.x[2]} гол., середня оцінка ${(best.x[1] / best.x[0] / 10).toFixed(1).replace('.', ',')}.${best.p.club === state.clubId ? ' Ваш гравець!' : ''}`);
     }
     if (coach) {
       push(a, { t: 'cotm', s: S.year, m: m.key, league, club: coach, me: coach === state.clubId, txt: `${m.pts[coach]} очок` });
