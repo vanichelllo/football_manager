@@ -10,7 +10,7 @@ const ctx = { window: {} };
 vm.runInNewContext(fs.readFileSync(path.join(__dirname, '..', 'data', 'db.js'), 'utf8'), ctx);
 const db = ctx.window.FM_DB;
 const FM = require('../js/world.js');
-for (const m of ['rng', 'match', 'sim', 'data/names', 'morale']) require(`../js/${m}.js`);
+for (const m of ['rng', 'match', 'sim', 'data/names', 'morale', 'attrs']) require(`../js/${m}.js`); // як у грі: з похідними атрибутами
 const W = FM.createWorld(db);
 const by = (en) => [...W.clubs.values()].find((c) => c.nameEn === en);
 const side = (c) => { const players = W.squad(c.id); const formation = FM.bestFormation(players); return { club: c, players, formation, lineup: FM.pickLineup(players, formation) }; };
