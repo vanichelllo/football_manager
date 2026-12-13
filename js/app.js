@@ -1037,7 +1037,7 @@
           el('dt', 'Телеправа й спонсори'), el('dd', '+' + FM.market.fmtM(f.tv)),
           el('dt', 'Квитки'), el('dd', '+' + FM.market.fmtM(f.tickets)),
           el('dt', 'Призові'), el('dd', f.prize ? '+' + FM.market.fmtM(f.prize) : 'наприкінці сезону'),
-          el('dt', 'Спонсор'), el('dd', f.sponsor ? '+' + FM.market.fmtM(f.sponsor) : '—'),
+          el('dt', 'Спонсори'), el('dd', f.sponsor ? '+' + FM.market.fmtM(f.sponsor) : '—'),
           el('dt', 'Атрибутика'), el('dd', f.merch ? '+' + FM.market.fmtM(f.merch) : '—'),
           el('dt', 'Зарплати'), el('dd', '−' + FM.market.fmtM(f.wages)),
           el('dt', 'Трансфери'), el('dd', f.transfers ? (f.transfers > 0 ? '+' : '−') + FM.market.fmtM(Math.abs(f.transfers)) : '—'),
@@ -1135,16 +1135,66 @@
     ]);
   }
 
+  /** Умови спонсорського контракту одним рядком. */
+  function spTerms(o) {
+    const M = FM.market.fmtM, x = [`${M(o.perWeek)}/тиж.`];
+    if (o.win) x.push(`+${M(o.win)} за перемогу`);
+    if (o.trophy) x.push(`+${M(o.trophy)} за трофей`);
+    if (o.euro) x.push(`+${M(o.euro)} за єврокубки`);
+    if (o.goalBonus) x.push(`+${M(o.goalBonus)} за ціль`);
+    if (o.merch) x.push(`+${Math.round(o.merch * 100)}% з продажу атрибутики`);
+    if (o.sign) x.push(`${M(o.sign)} одразу при підписанні`);
+    if (o.rel) x.push(`−${Math.round(o.rel * 100)}% у разі вильоту`);
+    return x.join(' · ');
+  }
+  const spYears = (from, until) => (from === until ? `сезон ${from}/${String(from + 1).slice(2)}` : `${until - from + 1} ${FM.plural(until - from + 1, 'сезон', 'сезони', 'сезонів')}, до ${until}/${String(until + 1).slice(2)}`);
+
   function sponsorPanel() {
-    const sp = state.sponsor && state.sponsor.year === state.season.year ? state.sponsor : null;
-    const r = FM.finance.ratio(state), pct = Math.round(r * 100);
-    const ffp = el('div', [el('b', `Фінансовий фейр-плей: витрати — ${pct}% доходів`), el('div.confbar', { role: 'meter', 'aria-valuenow': pct, 'aria-valuemin': 0, 'aria-valuemax': 120, 'aria-label': 'Частка витрат' },
-      el('i', { style: { width: Math.min(100, pct / 1.2) + '%' }, class: r > FM.finance.LIMIT ? 'low' : r > FM.finance.WARN ? 'mid' : 'high' })),
-      el('small.muted', `Межа — ${Math.round(FM.finance.LIMIT * 100)}%: зарплати плюс третина чистих витрат на трансфери проти всіх доходів сезону. Порушення — штраф і заборона купівлі в наступне літнє вікно.${FM.finance.embargoed(state) ? ' ЗАРАЗ ДІЄ ЗАБОРОНА ТРАНСФЕРІВ.' : ''}`)]);
-    return el('div.panel', [el('h3', 'Спонсор'), sp
-      ? el('p', [el('b', sp.name), ` (${sp.label.toLowerCase()}): ${FM.market.fmtM(sp.perWeek)} на тиждень${sp.win ? `, ${FM.market.fmtM(sp.win)} за перемогу` : ''}${sp.trophy ? `, ${FM.market.fmtM(sp.trophy)} за трофей` : ''}. Уже виплачено: ${FM.market.fmtM(sp.earned)}.`])
-      : el('div', [el('p.muted', 'Оберіть спонсора на цей сезон:'), el('ul.plist', FM.finance.offers(W, state).map((o) => el('li', [el('span', [el('b', o.name), el('small.muted', ` ${o.label}: ${FM.market.fmtM(o.perWeek)}/тиж.${o.win ? `, +${FM.market.fmtM(o.win)} за перемогу` : ''}${o.trophy ? `, +${FM.market.fmtM(o.trophy)} за трофей` : ''} · ${o.hint}`)]),
-        el('button.btn', { type: 'button', onclick: () => { const x = FM.finance.choose(W, state, o.id); FM.market.news(state, `Новий спонсор: ${x.name}.`, 'club'); saveGame(); render(); } }, 'Підписати')])))]),
+    const S = state.season, F = FM.finance, M = FM.market.fmtM, me = W.club(state.clubId);
+    const cl = F.climate(W, state);
+    const slotBox = (slot) => {
+      const info = F.SLOTS[slot], d = F.active(state, slot);
+      const head = el('div.sp-head', [el('b', info.label), el('small.muted', ` · ${info.where}`)]);
+      if (d) {
+        const pr = F.progress(W, state, d), left = d.until - S.year;
+        return el('div.sp-deal', [head,
+          el('p', [el('b', d.name), el('small.muted', ` (${F.TIER_UK[d.tier || 0]}, ${(d.label || '').toLowerCase()})`)]),
+          el('p.sp-terms', spTerms(d)),
+          el('p.muted', `Контракт: ${spYears(d.from, d.until)}${left ? ` · ще ${left} ${FM.plural(left, 'сезон', 'сезони', 'сезонів')} після цього` : ' · закінчується після цього сезону'}${d.cut ? ' · виплати зменшено через виліт' : ''} · ${d.earned > 0 ? `уже виплачено ${M(d.earned)}` : 'виплат ще не було'}`),
+          pr ? el('p', ['Ціль спонсора: ', el('b', pr.text), ' — ', el(pr.ok ? 'span.sp-ok' : 'span.sp-bad', `${pr.status}${pr.ok ? ' ✓' : ''}`)]) : null,
+          el('div.sp-sat', [el('small', `Задоволення: ${F.satLabel(d.sat)}`),
+            el('div.confbar', { role: 'meter', 'aria-valuenow': Math.round(d.sat), 'aria-valuemin': 0, 'aria-valuemax': 100, 'aria-label': 'Задоволення спонсора' },
+              el('i', { style: { width: Math.round(d.sat) + '%' }, class: d.sat < 35 ? 'low' : d.sat < 55 ? 'mid' : 'high' }))]),
+        ]);
+      }
+      const offers = F.offers(W, state, slot);
+      return el('div.sp-deal.sp-free', [head, el('p.muted', S.week > 4 ? 'Пакет вільний. Підписати можна й посеред сезону — виплати підуть з наступного тижня.' : 'Пакет вільний. Пропозиції:'),
+        el('ul.plist', offers.map((o) => el('li', [el('span', [el('b', o.name), o.renewal ? el('span.tag', 'продовження') : null,
+          el('small.muted', ` ${o.tierText} · ${o.label} · ${spYears(S.year, S.year + o.years - 1)}`), el('br'),
+          el('small', spTerms(o)), o.goal ? el('small', [el('br'), 'Ціль: ', F.goalText(o.goal)]) : null, el('br'), el('small.muted', o.hint)]),
+          el('button.btn', { type: 'button', onclick: () => {
+            const x = F.choose(W, state, slot, o.id);
+            if (x) FM.market.news(state, `${info.label}: ${x.name}, ${spYears(x.from, x.until)}.${x.sign ? ` Бонус при підписанні — ${M(x.sign)}.` : ''}`, 'club');
+            saveGame(); render();
+          } }, 'Підписати')])))]);
+    };
+    // ФФП: до перших доходів сезону показуємо минулий сезон
+    const last = state.ffpLast, fresh = !((state.board && state.board.fin && state.board.fin.wages) > 0); // до першої зарплати частка не має сенсу
+    const showLast = fresh && last;
+    const r = showLast ? last.ratio : F.ratio(state), pct = Math.round(r * 100);
+    const winW = F.embargoUntil(state);
+    const ban = F.embargoed(state);
+    const ffp = el('div.sp-ffp', [
+      el('b', fresh && !last ? 'Фінансовий фейр-плей: сезон ще не почався' : `Фінансовий фейр-плей${showLast ? ` (сезон ${last.year}/${String(last.year + 1).slice(2)})` : ''}: витрати — ${pct}% доходів`),
+      fresh && !last ? null : el('div.confbar', { role: 'meter', 'aria-valuenow': pct, 'aria-valuemin': 0, 'aria-valuemax': 120, 'aria-label': 'Частка витрат' },
+        el('i', { style: { width: Math.min(100, pct / 1.2) + '%' }, class: r > F.LIMIT ? 'low' : r > F.WARN ? 'mid' : 'high' })),
+      showLast ? el('small.muted', 'Сезон ще не почався — показано підсумок минулого. ') : null,
+      ban ? el('p.msg-bad', `Діє заборона купувати гравців: у сезоні ${state.embargo - 1}/${String(state.embargo).slice(2)} витрати перевищили межу${last && last.year === state.embargo - 1 ? ` (${Math.round(last.ratio * 100)}%)` : ''}. Заборона знімається з відкриттям зимового вікна (${fmt.date(FM.season.dateOf(winW, S))}). Продавати гравців і віддавати їх в оренду можна, купувати й брати в оренду — ні.`) : null,
+      el('small.muted', `Межа — ${Math.round(F.LIMIT * 100)}%: зарплати плюс третина чистих витрат на трансфери проти всіх доходів сезону. Порушення — штраф і заборона купівлі в наступне літнє вікно.`)]);
+    return el('div.panel', [el('h3', 'Спонсори'),
+      el('p.muted', `Ціна клубу для спонсорів: ${cl.why.length ? cl.why.join(', ') : 'звичайна'}. Що вищі результати, популярність і репутація — то дорожчі пропозиції.`),
+      ...F.ORDER.map(slotBox),
+      el('p.muted', ['Назва стадіону: ', me.namingSold ? `«${me.namingSold.sponsor} Арена» (продано ${me.namingSold.s})` : 'не продано — права можна продати в розділі «Бюджет» вище.']),
       ffp]);
   }
 
@@ -3009,7 +3059,7 @@
     const Q3_KEY = 'golovnyi-trener:q3d', RC_KEY = 'golovnyi-trener:rcam';
     const q3d = () => { try { return localStorage.getItem(Q3_KEY) || 'auto'; } catch (_) { return 'auto'; } };
     const rcam3 = () => { try { return localStorage.getItem(RC_KEY) || 'director'; } catch (_) { return 'director'; } };
-    function ensure3d() { if (!v3 && can3d) { try { v3 = FM.view3d.create(v3wrap, { kit, info: info3, name: name3, sponsor: state && state.sponsor && myK != null ? state.sponsor.name : null, ...stadium3(), camera: cam3, quality: q3d() }); v3.setReplayCamera(rcam3()); } catch (err) { console.warn('3D недоступне', err); mode3 = false; } } }
+    function ensure3d() { if (!v3 && can3d) { try { v3 = FM.view3d.create(v3wrap, { kit, info: info3, name: name3, sponsor: state && myK != null ? FM.finance.shirtName(state) : null, ...stadium3(), camera: cam3, quality: q3d() }); v3.setReplayCamera(rcam3()); } catch (err) { console.warn('3D недоступне', err); mode3 = false; } } }
     const viewBar = el('div.view-bar');
     function drawViewBar() {
       if (!can3d) return viewBar.replaceChildren();
@@ -3649,7 +3699,7 @@
     const S = state.season, out = [];
     for (const o of state.offers || []) { const p = W.player(o.pid); if (p && p.club === state.clubId && !o.seen) out.push({ kind: 'offer', o, p }); }
     for (const p of W.squad(state.clubId)) if (p.wantsOut && p.wantsOutAck !== S.year) out.push({ kind: 'unhappy', p });
-    if (!(state.sponsor && state.sponsor.year === S.year) && state.sponsorLater !== S.year && S.week <= 4) out.push({ kind: 'sponsor' });
+    { const free = FM.finance.ORDER.filter((x) => !FM.finance.active(state, x)); if (free.length && state.sponsorLater !== S.year && S.week <= 4) out.push({ kind: 'sponsor', free }); }
     if (state.evPending) out.push({ kind: 'event' });
     return out;
   }
@@ -3780,6 +3830,7 @@
         const verdict = FM.board.endSeason(W, state);
         const ffp = FM.finance.endSeason(W, state);
         FM.market.news(state, ffp.text, 'club');
+        for (const x of FM.finance.seasonEnd(W, state, { table: t, trophies: trophies.length + (champ ? 1 : 0), euro: ['ucl', 'uel', 'uecl'].includes(FM.season.zone(my.league, pos, t.length)) })) FM.market.news(state, x, 'club');
         if (trophies.length) { state.board.rep = Math.min(100, state.board.rep + 5 * trophies.length); state.board.conf = Math.min(100, state.board.conf + 10); }
         if (champ) addTrophy(null, my.league);
         FM.career.addTrophies(state, state.history[state.history.length - 1].trophies);
@@ -3854,7 +3905,7 @@
       if (ok) { acceptOffer(o); quick.sold.push(`${nameOf(p)} (${M(o.fee)})`); } else rejectOffer(o);
     }
     for (const p of W.squad(state.clubId)) if (p.wantsOut) p.wantsOutAck = S.year;
-    if (!(state.sponsor && state.sponsor.year === S.year)) FM.finance.choose(W, state, 'fixed');
+    for (const d of FM.finance.autoSign(W, state)) FM.market.news(state, `Асистент підписав спонсора: ${FM.finance.SLOTS[d.slot].label} — ${d.name}.`, 'club');
     if (state.evPending) { const r = FM.events.answer(W, state, 0, nameOf); if (r) FM.market.news(state, '🎲 Асистент вирішив за вас: ' + r, 'club'); }
   }
 
@@ -4379,6 +4430,10 @@
       const ch = FM.challenges.endSeason(W, state, { league: lg.id, tier2: lg.tier === 2, pos: hist.pos, champion: champions[lg.id] === state.clubId,
         cupWon: trophies.includes(domestic), relegated: moves.some((m) => m.club === state.clubId && !m.up) });
       if (ch) { FM.market.news(state, ch, 'club'); state.lastReport.challenge = ch; }
+      // спонсори: бонуси, цілі, продовження або відхід
+      const zn = FM.season.zone(lg.id, hist.pos, t.length);
+      for (const x of FM.finance.seasonEnd(W, state, { table: t, trophies: hist.trophies.length, euro: ['ucl', 'uel', 'uecl'].includes(zn),
+        promoted: moves.some((m) => m.club === state.clubId && m.up), relegated: moves.some((m) => m.club === state.clubId && !m.up) })) FM.market.news(state, x, 'club');
     }
     // турнір збірних улітку
     if (FM.nations) {
@@ -4442,8 +4497,6 @@
     })) FM.market.news(state, t, 'transfers');
     coachMsg = null;
     state.lastReport.ffp = ffp.text;
-    const spBonus = FM.finance.trophy(W, state, hist.trophies.length);
-    if (spBonus) FM.market.news(state, `Спонсор ${state.sponsor.name} виплатив бонус за трофеї: ${FM.market.fmtM(spBonus)}.`, 'club');
     state.lastReport.verdict = verdict.verdict;
     state.lastReport.prize = verdict.prize;
     if (verdict.fired) state.sacked = { reason: verdict.verdict, offers: FM.board.jobOffers(W, state, 3, 'end') };
@@ -4755,7 +4808,7 @@
       if (a.kind === 'unhappy') return el('li.act', [el('span', [el('a', { href: '#player-' + a.p.id }, nameOf(a.p)), ` незадоволений (${a.p.mr || 'настрій'}) і просить поговорити або продати його.`]),
         el('span.offer-btns', [el('a.btn.primary', { href: '#player-' + a.p.id }, 'Поговорити'), el('button.btn', { type: 'button', onclick: () => { a.p.listed = true; a.p.wantsOutAck = S.year; FM.market.news(state, `${nameOf(a.p)} виставлений на трансфер на його прохання.`, 'players'); done(); } }, 'Виставити на продаж'),
           el('button.btn.link', { type: 'button', onclick: () => { a.p.wantsOutAck = S.year; done(); } }, 'Пізніше')])]);
-      return el('li.act', [el('span', 'Правління просить обрати спонсора на сезон.'), el('span.offer-btns', [el('a.btn.primary', { href: '#board' }, 'Обрати'),
+      return el('li.act', [el('span', `Вільні спонсорські пакети: ${(a.free || []).map((x) => FM.finance.SLOTS[x].label.toLowerCase()).join(', ')}. Правління просить підписати контракти.`), el('span.offer-btns', [el('a.btn.primary', { href: '#board' }, 'Обрати'),
         el('button.btn.link', { type: 'button', onclick: () => { state.sponsorLater = S.year; done(); } }, 'Пізніше')])]);
     })), contNote ? el('p.msg-bad', contNote) : null]);
   }
@@ -5843,7 +5896,7 @@
 
   /** Чому зараз не можна купувати (ФФП або виклик «Лише свої»), або null. */
   function buyBlocked() {
-    if (FM.finance.embargoed(state)) return 'Заборона трансферів (фінансовий фейр-плей): у це вікно купувати гравців не можна.';
+    if (FM.finance.embargoed(state)) return `Заборона трансферів (фінансовий фейр-плей): купувати й брати гравців в оренду не можна до відкриття зимового вікна (${fmt.date(FM.season.dateOf(FM.finance.embargoUntil(state), state.season))}).`;
     if (FM.challenges.noBuy(state)) return 'Виклик «Лише свої»: купувати й брати в оренду гравців не можна.';
     return null;
   }

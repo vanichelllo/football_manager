@@ -70,6 +70,7 @@
     const mood = FM.club.fans(W, c.id).mood;
     let money = (c.income0 || 0.01) * 0.04 * (0.6 + mood / 100) * (1 + stars * 0.06) * (FM.cal ? FM.cal.weekK(S) : 1);
     if (fresh) money += fresh.value * 0.012;
+    if (FM.finance && FM.finance.merchK) money *= FM.finance.merchK(state); // технічний спонсор з роялті
     money = r4(money);
     c.balance = r4(c.balance + money);
     if (state.board && state.board.fin) state.board.fin.merch = r4((state.board.fin.merch || 0) + money);
