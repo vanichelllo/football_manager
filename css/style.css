@@ -1130,3 +1130,21 @@ ul.stakes li.gold span:last-child { font-weight: 700; }
 .sr-hero { display: grid; grid-template-columns: repeat(3, 1fr); gap: 0.8rem; text-align: center; margin: 0.4rem 0 0.8rem; }
 .sr-hero > div { display: flex; flex-direction: column; gap: 0.2rem; padding: 0.6rem; border-radius: 10px; background: var(--accent-soft); }
 .sr-big { font: 800 1.8rem/1 var(--font-display); }
+
+/* Спонсори: пакети, умови, задоволення, ФФП */
+.sp-deal { border: 1px solid var(--line); border-radius: 8px; padding: 0.6rem 0.75rem; margin: 0.6rem 0; background: var(--panel-2); }
+.sp-deal p { margin: 0.25rem 0; }
+.sp-head { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.3rem; margin-bottom: 0.2rem; }
+.sp-terms { font-size: 0.9rem; }
+.sp-ok { color: var(--accent); font-weight: 600; }
+.sp-bad { color: #cf4040; font-weight: 600; }
+.sp-sat { max-width: 22rem; }
+.sp-free .plist li { align-items: center; gap: 0.6rem; }
+.sp-free .tag { margin-left: 0.35rem; color: var(--accent); border-color: var(--accent); }
+.sp-ffp { margin-top: 0.8rem; padding-top: 0.6rem; border-top: 1px solid var(--line); }
+.sp-ffp .msg-bad { margin: 0.4rem 0; }
+
+/* Передсезонне турне */
+.tour-opts { margin: 0.4rem 0 0.2rem; padding-left: 1.1rem; }
+.tour-opts li { display: block; margin: 0.3rem 0; border: 0; padding: 0; }
+.tour-act { flex-wrap: wrap; }

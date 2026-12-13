@@ -11,6 +11,10 @@
   const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
   const sig = (z) => 1 / (1 + Math.exp(-z));
   const POSS = 0.012; // цінність володіння м'ячем (у тих самих одиницях, що й threat)
+  // удари: GKS — як часто воротар, що вийшов назустріч, накриває м'яч у ногах; QT / QTO — найменший xG, з яким б'ють
+  // у штрафному / здалеку; SV — наскільки удар привабливіший за збереження м'яча (менше 1 — шукають кращу позицію);
+  // FFX — вага майстерності (завершення проти воротаря) у реалізації
+  const GKS = 0.35, QT = 0.1, QTO = 0.065, SV = 0.8, FFX = 2.5;
   const SENS = 0.24; // наскільки різниця в атрибутах впливає на кожну дію (решту робить кількість дій за матч)
   const dbg = (k, n = 1) => { if (FM.simStats) FM.simStats[k] = (FM.simStats[k] || 0) + n; }; // калібрування
 
@@ -412,9 +416,12 @@
           for (const c of ir.cands) pS *= 1 - c.r * (1 - beatOf(c.y)) * 0.9;
           // хто стоїть попереду на шляху (до 4 м) — його доведеться обводити
           for (const z of live(o)) {
-            if (z.slot.role === 'GK') continue;
             const zu = U(o, z), zv = V(o, z), zu2 = L - zu, zv2 = WD - zv; // у координатах t
             const ahead = (zu2 - u0) * Math.cos(ang) + (zv2 - v0) * Math.sin(ang), side = Math.abs(-(zu2 - u0) * Math.sin(ang) + (zv2 - v0) * Math.cos(ang));
+            if (z.slot.role === 'GK') { // воротар виходить назустріч і накриває м'яч у ногах
+              if (ahead > 0 && ahead < 8 && side < 4) pS *= 1 - GKS * sig(0.25 * (at(z, 'one', z.p.attrs.pos) - at(x, 'dri'))) * (ahead < 4 ? 1 : 0.6);
+              continue;
+            }
             if (ahead > -0.5 && ahead < 5 && side < 2.5) { pS *= 1 - (1 - beatOf(z)) * (ahead < 3 ? 0.72 : 0.4); if (ahead < 3) dare = true; }
           }
           if (x.p.traits && x.p.traits.includes('dribbler')) pS = Math.min(0.98, pS + 0.05);
@@ -429,13 +436,15 @@
       if (u0 > L - 34) {
         const lonE = at(x, 'lon', x.p.attrs.fin), dGoal = Math.hypot(L - u0, v0 - WD / 2);
         const q = shotQ(t, x, u0, v0, nr.d, false);
-        let val = q * (1 + 0.03 * t.mentality) * (ctx.team(t).rate || 1) * (pi.shoot > 0 ? 1.4 : pi.shoot < 0 ? 0.55 : 1);
+        const qd = q / ctx.qk; // рішення — за справжнім xG (калібрування реалізації ctx.qk впливає лише на результат удару)
+        let val = qd * (1 + 0.03 * t.mentality) * (ctx.team(t).rate || 1) * (pi.shoot > 0 ? 1.4 : pi.shoot < 0 ? 0.55 : 1);
         if (dGoal > 18) val *= ti.shootSight ? 1.35 : ti.workBox ? 0.6 : 1; // «бити при нагоді» / «вводити м'яч у штрафний»
         if (dGoal > 22) val *= 0.55 + lonE / 30 * (x.p.traits && x.p.traits.includes('shootsLong') ? 1.4 : 1);
         const vm = (FM.VARIANTS[x.slot.role] && FM.VARIANTS[x.slot.role][x.slot.variant]) || null;
         if (vm && vm.shoot) val *= vm.shoot;
         const longShot = x.p.traits && x.p.traits.includes('shootsLong');
-        if (q > 0.05 || (q > 0.025 && R.chance(longShot ? 0.5 : 0.2))) opts.push({ kind: 'shot', q, val: val * (dGoal > 16 ? 0.95 : 0.85) });
+        const qt = dGoal > 17 ? QTO : QT; // здалеку б'ють і з меншим шансом — так у справжньому футболі
+        if (qd > qt || (qd > qt / 2 && R.chance(longShot ? 0.5 : 0.2))) opts.push({ kind: 'shot', q, val: val * SV * (dGoal > 16 ? 0.95 : 1) });
       }
       // навіс
       if (u0 > L - 33 && (v0 < 17 || v0 > WD - 17)) {
@@ -462,7 +471,7 @@
       const far = Math.hypot(L - u, v - WD / 2) > 20;
       const skill = (far ? at(x, 'lon', x.p.attrs.fin) * 0.6 + at(x, 'fin') * 0.4 : at(x, 'fin')) * 0.7 + at(x, 'cmp', x.p.attrs.dec) * 0.3; // холоднокровність
       const gq = gk ? at(gk, 'ref') * 0.4 + at(gk, 'one') * 0.3 + at(gk, 'pos') * 0.3 : 7;
-      const ff = Math.pow(clamp(skill / gq, 0.55, 1.6), 0.85);
+      const ff = Math.pow(clamp(skill / gq, 0.55, 1.6), FFX);
       let pm = 0.5 + 0.5 * clamp(press / 4, 0, 1);
       if (!header) { // захисники на лінії удару (між м'ячем і воротами) закривають кут
         const gx = L, gy = WD / 2, dx = gx - u, dy = gy - v, ll = Math.hypot(dx, dy) || 1;

@@ -42,3 +42,15 @@ test('команда туру щотижня, гравець і тренер м�
   assert.ok(r2.news.some((t) => t.includes(star.name) && /Зали слави/.test(t)), r2.news.join(' | '));
   assert.ok(FM.awards.allTime(W, state).some((x) => x.id === star.id && x.apps >= 154));
 });
+
+test('гравець місяця, який уже без клубу (кінець сезону), не ламає нагороди', () => {
+  const W = FM.createWorld(db);
+  const club = [...W.clubs.values()].find((c) => c.nameEn === 'Arsenal');
+  const state = { clubId: club.id, season: FM.season.create(W, 'aw-free') };
+  const p = W.squad(club.id)[0];
+  const a = FM.awards.aw(state);
+  a.month = { key: '2027-05', p: { [p.id]: [4, 320, 3, 1] }, pts: { [club.id]: 10 }, gd: { [club.id]: 6 } };
+  W.move(p.id, null); // завершив кар'єру / вільний агент
+  const out = FM.awards.closeMonth(W, state, (x) => x.name);
+  assert.ok(out.some((t) => t.includes('тепер без клубу')));
+});

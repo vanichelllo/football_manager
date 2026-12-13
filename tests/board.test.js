@@ -82,3 +82,30 @@ test('вдалий сезон підвищує репутацію', () => {
   assert.strictEqual(r.pos, 1);
   assert.ok(!r.fired && state.board.rep > rep0 + 8);
 });
+
+test('призові за місце додаються до кубкових, а не затирають їх', () => {
+  const { W, state } = career('Arsenal');
+  while (!FM.season.isOver(state.season)) { FM.season.playWeek(state.season, W, {}); FM.board.weekly(W, state); }
+  state.board.fin.prize = 7; // кубкові й єврокубкові за сезон
+  const v = FM.board.endSeason(W, state);
+  assert.ok(state.board.fin.prize > 7 && v.prize === state.board.fin.prize);
+});
+
+test('довіра: команда на останньому місці не набирає довіру нічиїми з сильнішими', () => {
+  const { W, state } = career('Coventry City');
+  const S = state.season, me = state.clubId, lg = W.club(me).league;
+  const top3 = new Set(W.clubsOf(lg).filter((c) => c.id !== me).sort((a, b) => W.clubLevel(b.id) - W.clubLevel(a.id)).slice(0, 3).map((c) => c.id));
+  state.board.conf = 60;
+  while (!FM.season.isOver(S) && !state.board.fired) {
+    for (const f of S.fixtures.filter((x) => x.w === S.week && (x.h === me || x.a === me))) {
+      const opp = f.h === me ? f.a : f.h;
+      f.s = top3.has(opp) ? [1, 1] : f.h === me ? [0, 2] : [2, 0];
+    }
+    FM.season.playOthers(S, W, {});
+    FM.board.weekly(W, state);
+    FM.season.advance(S, W, {});
+  }
+  const t = FM.season.table(S, W, lg);
+  assert.strictEqual(t[t.length - 1].id, me, 'останнє місце');
+  assert.ok(state.board.fired || state.board.conf < 30, `довіра ${state.board.conf}`);
+});

@@ -62,7 +62,24 @@
     { id: 'kid_fan', w: 1.5, ask: () => 'Хворий маленький фанат мріє зустрітися з командою.',
       opts: [['Запросити на тренування', 'Усі гравці підписали йому м’яч.', (c) => { for (const x of c.sq) mor(x, 2); fans(c.W, c.state, 4); return 'Хлопчик провів день з командою й забив пенальті воротареві. Зворушливо до сліз.'; }],
         ['Надіслати футболку', 'Швидше.', (c) => { fans(c.W, c.state, 1); return 'Клуб надіслав футболку з автографами.'; }]] },
+    // ---- спонсори ----
+    { id: 'sp_campaign', w: 1, need: 'sp', text: (c) => `${c.sp.name} запустив рекламну кампанію з ${c.g(c.star)}: білборди по всьому місту. Спонсор задоволений, гравець — теж.`,
+      fx: (c) => { mor(c.star, 3); fans(c.W, c.state, 1); FM.finance.mood(c.state, 'shirt', 4); } },
+    { id: 'sp_shoot', w: 1.5, need: 'sp', ask: (c) => `${c.sp.name} хоче зняти рекламу з ${c.g(c.star)} посеред тижня й обіцяє добре заплатити.`,
+      opts: [['Погодитись', 'Гроші й задоволений спонсор, але гравець трохи втомиться.', (c) => { const m = r2(k(c.W, c.state) * 0.5); money(c.W, c.state, m); FM.finance.mood(c.state, 'shirt', 8); if (c.star) { c.star.fitness = Math.max(70, (c.star.fitness ?? 100) - 6); mor(c.star, 2); } return `Зйомки пройшли весело. ${c.sp.name} заплатив ${FM.market.fmtM(m)}.`; }],
+        ['Відмовити', 'Підготовка до матчу важливіша.', (c) => { FM.finance.mood(c.state, 'shirt', -8); return `${c.sp.name} розчарований відмовою.`; }]] },
+    { id: 'sp_fans', w: 1.2, need: 'sp', ask: (c) => `${c.sp.name} просить провести автограф-сесію команди у своєму флагманському магазині.`,
+      opts: [['Провести', 'Фанати раді, спонсор теж; гравці трохи втомляться.', (c) => { fans(c.W, c.state, 3); FM.finance.mood(c.state, 'shirt', 6); for (const x of c.sq.slice(0, 6)) x.fitness = Math.max(75, (x.fitness ?? 100) - 3); return 'Черга за автографами розтяглася на два квартали.'; }],
+        ['Відмовити', 'Гравцям потрібен відпочинок.', (c) => { FM.finance.mood(c.state, 'shirt', -6); return `${c.sp.name} незадоволений: акцію довелося скасувати.`; }]] },
+    { id: 'sp_scandal', w: 0.5, need: 'sp', ask: (c) => `${c.sp.name} опинився в центрі скандалу через приховані борги. Фанати вимагають прибрати логотип з футболки.`,
+      opts: [['Розірвати контракт', 'Фанати оцінять, але клуб втратить гроші спонсора до кінця контракту.', (c) => { FM.finance.drop(c.state, 'shirt'); fans(c.W, c.state, 6); return `Клуб розірвав контракт з ${c.sp.name}. Фанати аплодують, а правління рахує втрати. Нового головного спонсора можна обрати в розділі «Правління».`; }],
+        ['Залишити', 'Гроші важливіші. Фанати обуряться.', (c) => { fans(c.W, c.state, -6); FM.finance.mood(c.state, 'shirt', 12); return `${c.sp.name} вдячний за підтримку. Фанати на трибунах розгорнули банер «Клуб не продається».`; }]] },
+    { id: 'sp_retro', w: 1, need: 'kitSp', ask: (c) => `${c.kitSp.name} пропонує випустити лімітовану ретро-форму на честь історії клубу.`,
+      opts: [['Так', 'Гроші з продажу й радість фанатів.', (c) => { const m = r2(k(c.W, c.state) * 0.8); money(c.W, c.state, m); fans(c.W, c.state, 3); FM.finance.mood(c.state, 'kit', 8); return `Ретро-форму розкупили за день: ${FM.market.fmtM(m)} до клубної каси.`; }],
+        ['Ні', 'Не час для експериментів.', (c) => { FM.finance.mood(c.state, 'kit', -4); return 'Ретро-форми не буде. Колекціонери засмучені.'; }]] },
   ];
+
+  const spCtx = (state) => (FM.finance ? { sp: FM.finance.active(state, 'shirt'), kitSp: FM.finance.active(state, 'kit') } : {});
 
   /** Вибрати подію тижня (або нічого). Повертає { id, text } — новина, або { id, ask, opts } — потрібне рішення. */
   function week(W, state, name = (p) => p.name, gen = null) {
@@ -73,7 +90,7 @@
     if (sq.length < 12) return null;
     const pick = (list) => (list.length ? R.pick(list) : null);
     const ctx = { W, state, R, sq, n: name, g: (p) => (gen && gen(p)) || name(p),
-      p: pick(sq), star: [...sq].sort((a, b) => b.ca - a.ca)[0], kid: pick(sq.filter((p) => (W.age(p) ?? 30) <= 20)), vet: pick(sq.filter((p) => (W.age(p) ?? 0) >= 30)) };
+      p: pick(sq), star: [...sq].sort((a, b) => b.ca - a.ca)[0], kid: pick(sq.filter((p) => (W.age(p) ?? 30) <= 20)), vet: pick(sq.filter((p) => (W.age(p) ?? 0) >= 30)), ...spCtx(state) };
     const pair = sq.filter((p) => p !== ctx.p);
     ctx.q = pick(pair);
     const recent = state.evRecent || [];
@@ -97,7 +114,8 @@
     if (!ev || !ev.opts[i]) return null;
     const P = (id) => (id ? W.player(id) : null);
     const ctx = { W, state, R: FM.rng(`eva-${state.season.seed}-${state.season.week}-${i}`), sq: W.squad(state.clubId).filter((p) => !p.loan), n: name, g: name,
-      p: P(pe.ids.p), q: P(pe.ids.q), star: P(pe.ids.star), kid: P(pe.ids.kid), vet: P(pe.ids.vet) };
+      p: P(pe.ids.p), q: P(pe.ids.q), star: P(pe.ids.star), kid: P(pe.ids.kid), vet: P(pe.ids.vet), ...spCtx(state) };
+    if ((ev.need === 'sp' || ev.need === 'kitSp') && !ctx[ev.need]) return 'Спонсор уже не співпрацює з клубом — питання зняте.';
     return ev.opts[i][2](ctx);
   }
 

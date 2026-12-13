@@ -243,6 +243,15 @@
     den: [0.04, 0.08], aut: [0.04, 0.08], sui: [0.05, 0.1], eng: [0.3, 0.8], esp: [0.2, 0.5], ita: [0.2, 0.5], ger: [0.2, 0.6], fra: [0.1, 0.4], ukr: [0.02, 0.06],
     por: [0.1, 0.2], ned: [0.1, 0.2], tur: [0.1, 0.2], pol: [0.03, 0.08] }; // [участь, раунд, перемога в етапі ліги]
 
+  // Єврокубкові призові однакові для всіх, але клубам з невеликою економікою вони не повинні давати
+  // в рази більше за річний дохід: множник ≈ річний базовий дохід / 18 млн (від 0,15 до 1).
+  const EURO = new Set(['ucl', 'uel', 'uecl', 'usc']);
+  function prizeK(W, cupId, clubId) {
+    if (!EURO.has(cupId)) return 1;
+    const c = W.club(clubId);
+    return Math.min(1, Math.max(0.15, ((c && c.income0) || 0.05) * 52 / 18));
+  }
+
   function shootout(W, a, b, R) {
     const gk = (id) => Math.max(...W.squad(id).filter((p) => p.roles[0] === 'GK').map((p) => (p.attrs.ref || 8) + (p.attrs.one || 8)), 10);
     const p = 0.5 + (gk(a) - gk(b)) * 0.012;
@@ -278,9 +287,9 @@
       if (m.et) entry.et = true;
       entry.winner = tie.winner;
       const pr = PRIZE[cup.id] || [0, 0];
-      const wc = W.club(tie.winner);
-      wc.balance = r2(wc.balance + pr[1]);
-      if (tie.winner === state.clubId && state.board) state.board.fin.prize = r2((state.board.fin.prize || 0) + pr[1]);
+      const wc = W.club(tie.winner), pw = r2(pr[1] * prizeK(W, cup.id, tie.winner));
+      wc.balance = r2(wc.balance + pw);
+      if (tie.winner === state.clubId && state.board) state.board.fin.prize = r2((state.board.fin.prize || 0) + pw);
     }
     return entry;
   }
@@ -349,7 +358,7 @@
     f.s = m.score.slice();
     const pr = PRIZE[cup.id];
     const win = f.s[0] > f.s[1] ? f.h : f.s[1] > f.s[0] ? f.a : null;
-    if (win && pr[2]) { W.club(win).balance = r2(W.club(win).balance + pr[2]); if (win === state.clubId && state.board) state.board.fin.prize = r2((state.board.fin.prize || 0) + pr[2]); }
+    if (win && pr[2]) { const pw = r2(pr[2] * prizeK(W, cup.id, win)); W.club(win).balance = r2(W.club(win).balance + pw); if (win === state.clubId && state.board) state.board.fin.prize = r2((state.board.fin.prize || 0) + pw); }
     seedKnockout(cup);
     return { cup: cup.id, cupName: cup.name, round: `етап ліги, ${f.r + 1}-й тур`, h: f.h, a: f.a, score: m.score, mine: f.h === state.clubId || f.a === state.clubId };
   }
@@ -390,17 +399,20 @@
     return played;
   }
 
-  /** Призові за участь (на початку сезону). */
+  /** Призові за участь (на початку сезону). Повертає суму, нараховану клубу гравця. */
   function payParticipation(W, state) {
+    let mine = 0;
     for (const cup of Object.values(state.cups)) {
       const pr = PRIZE[cup.id] || [0, 0];
       for (const id of cup.teams) {
-        const c = W.club(id);
-        c.balance = r2(c.balance + pr[0]);
-        if (id === state.clubId && state.board) state.board.fin.prize = r2((state.board.fin.prize || 0) + pr[0]);
+        const c = W.club(id), pw = r2(pr[0] * prizeK(W, cup.id, id));
+        c.balance = r2(c.balance + pw);
+        if (id === state.clubId) { mine = r2(mine + pw); if (state.board) state.board.fin.prize = r2((state.board.fin.prize || 0) + pw); }
       }
     }
+    return mine;
   }
+
 
   /** Кубки, де клуб ще бореться, і його найближчий матч. */
   function clubStatus(state, clubId) {
@@ -436,6 +448,6 @@
     z.ucl = a; z.uel = a + b; z.uecl = a + b + c;
   }
 
-  FM.cups = { koOf, superCups, phaseTable, leaguePhase, pendingTie, finishPending, create, createAll, euroQualifiers, playWeek, payParticipation, clubStatus, NAMES, EURO_SPOTS };
+  FM.cups = { prizeK, koOf, superCups, phaseTable, leaguePhase, pendingTie, finishPending, create, createAll, euroQualifiers, playWeek, payParticipation, clubStatus, NAMES, EURO_SPOTS };
   if (typeof module !== 'undefined' && module.exports) module.exports = FM;
 })(typeof window !== 'undefined' ? window : globalThis);
