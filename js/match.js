@@ -460,6 +460,7 @@
     // коментар перебігу гри: не частіше за раз на ~півхвилини, той самий вид для команди — раз на 2,5 хвилини
     let playAt = -1e9; const playKind = new Map();
     const RC = FM.rng(String(opts.seed) + ':talk'); // окремі випадковості для слів коментатора — не змінюють перебіг матчу
+    const RV = FM.rng(String(opts.seed) + ':var'); // VAR: окреме зерно — матчі без перевірок ідуть так само, як раніше
     const talk = (key, v) => { const l = usable(T[key], v); return l.length ? fill(RC.pick(l), v) : ''; };
     const play = (t, key, vars, secNow, force) => {
       const k2 = (t ? t.k : 'n') + key, now = secNow;
@@ -591,8 +592,19 @@
       const lead = fill(R.pick(usable(T[kind], vars)), vars);
       t.stats.xg += q;
       const goal = R.chance(q);
-      logShot(t, kind, q, goal);
+      // VAR (лише голи з гри): ~4% скасовують — офсайд, фол чи рука в атаці; частину перевіряють і зараховують
+      const openPlay = !spKind && !!gkX && kind !== 'corner' && kind !== 'freekick' && kind !== 'pen';
+      const varOff = goal && openPlay && !opts.noVar && RV.chance(VAR_OFF);
+      const varOk = goal && openPlay && !varOff && !opts.noVar && RV.chance(0.07);
+      logShot(t, kind, q, goal && !varOff);
       if (assister) t.perf.get(assister.p.id).keyPasses = (t.perf.get(assister.p.id).keyPasses || 0) + 1;
+      if (varOff) {
+        t.stats.onTarget++;
+        const why = RV.pick(['офсайд — плече було попереду', 'фол в атаці перед ударом', 'гра рукою під час прийому', 'офсайд на початку атаки']);
+        say(min, 'var', t, [lead, ` М’яч у сітці! ${vars.p} біжить святкувати… Але арбітр прикладає руку до вуха — перевірка VAR. Довгі секунди… Гол скасовано: ${why}.`], {}, { ...shotMeta('var'), pid: shooter.p.id, why });
+        lastShot = { shooter, assister, out: 'var', goal: false, kind, follow: 'var' };
+        return false;
+      }
       if (goal) {
         t.stats.goals++; t.stats.onTarget++; sPerf.goals++;
         if (kind === 'corner' || kind === 'freekick' || spKind === 'fkcross') t.stats.spGoals++;
@@ -605,7 +617,8 @@
         else if (kind === 'header' && R.chance(0.05)) wow = ' Удар через себе! Стадіон шаленіє!';
         const meta = shotMeta('goal'); meta.pid = shooter.p.id;
         if (wow) meta.special = spKind === 'gk' ? 'gk' : 'wonder';
-        say(min, 'goal', t, [lead, ' ', fill(R.pick(usable(T.goal, vars)), vars), assister ? fill(R.pick(usable(T.goalAssist, vars)), vars) : '', wow, goalContext(t, sPerf, vars)], {}, meta);
+        if (varOk) meta.varOk = true;
+        say(min, 'goal', t, [lead, ' ', fill(R.pick(usable(T.goal, vars)), vars), assister ? fill(R.pick(usable(T.goalAssist, vars)), vars) : '', wow, goalContext(t, sPerf, vars), varOk ? ' Арбітр перевіряє взяття воріт на VAR… Гол зараховано!' : ''], {}, meta);
         lastShot = { shooter, assister, out: 'goal', goal: true, kind };
         if (sPerf.goals === 3) say(min, 'info', t, [`ХЕТ-ТРИК! ${vars.p} забиває втретє в цьому матчі!`]);
         momentum(t, o);
@@ -1323,6 +1336,7 @@
 
   /** Зіграти матч від початку до кінця. */
   function play(opts) { return create(opts).result(); }
+  const VAR_OFF = 0.06;
 
   Object.assign(FM, { FORMATIONS, VARIANTS, INSTR, WEATHER, weatherFor, slotsFor, unitWeight, roleRating, fit, slotValue, pickLineup, lineupFromIds, bestFormation, lineupUnits,
     dutyOf, DUTY_UK,

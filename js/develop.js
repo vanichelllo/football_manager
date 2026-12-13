@@ -192,6 +192,8 @@
       let prob = age >= 39 ? 1 : age >= 34 ? (age - 33) * 0.22 : 0;
       if (age >= 32 && p.ca < 90) prob += 0.2;
       if (!p.club && age >= 31) prob += 0.35;
+      if (p.retiring === S.year) prob = 1; // оголосив наперед (js/drama.js) — прощальний матч уже був
+      else if (p.retireNo === S.year) prob = 0; // вирішив грати далі
       if (prob > 0 && R.chance(prob)) {
         report.retired.push(p);
         p.lastClub = p.club || p.lastClub || null;
