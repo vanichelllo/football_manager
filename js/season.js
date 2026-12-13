@@ -93,7 +93,10 @@
     }
     if (user && user.clubId === clubId && user.tactics) {
       const t = user.tactics;
-      const lineup = FM.lineupFromIds(available, t.formation, t.ids, t);
+      const rot = t.rotation || 'fixed'; // політика складу: ваш склад чи ротація помічника
+      const easy = !!oppId && W.clubLevel(clubId) - W.clubLevel(oppId) + (home ? 3 : -3) > 8;
+      const ids = rot !== 'fixed' && FM.rotateIds ? FM.rotateIds(available, t.formation, t, rot, { easy }) : t.ids;
+      const lineup = FM.lineupFromIds(available, t.formation, ids, t);
       return { club: W.club(clubId), players: available, formation: t.formation, lineup, mentality: t.mentality, pressing: t.pressing, passing: t.passing, takers: t.takers || {}, setp: t.setp, oppi: t.oppi, fluid: t.fluid, ti: t.ti,
         familiarity: user.familiarity ? Math.min(1, (user.familiarity[t.formation] || 0) / 100) : 1, boost: user.boost || 1 };
     }

@@ -1053,3 +1053,28 @@ label.ti-item small { flex-basis: 100%; padding-left: 1.6rem; margin-top: -0.2re
   .bc-set-row b { min-width: 0; }
   .bc-comm { font-size: 0.85rem; text-align: left; }
 }
+
+/* ---------- Результат матчу без трансляції ---------- */
+.result-head { text-align: center; border-top: 4px solid var(--muted); }
+.result-head.res-win { border-top-color: var(--accent); }
+.result-head.res-loss { border-top-color: var(--warn); }
+.res-score { display: grid; grid-template-columns: 1fr auto 1fr; gap: 0.75rem; align-items: center; margin: 0.6rem 0; }
+.res-team { display: flex; flex-direction: column; align-items: center; gap: 0.3rem; min-width: 0; }
+.res-team b { font-family: var(--font-display); font-size: 1.2rem; }
+.res-num { font: 700 2.6rem/1 var(--font-display); font-variant-numeric: tabular-nums; white-space: nowrap; }
+.res-goals { display: grid; grid-template-columns: 1fr 1fr; gap: 1rem; text-align: left; }
+.res-goals ul.plain { list-style: none; padding: 0; }
+.res-goals ul.plain.right { text-align: right; }
+
+/* ---------- Перед матчем: склади обох команд ---------- */
+.pre-lineups { margin: 0.6rem 0; }
+.pre-xi h4 { margin: 0 0 0.4rem; display: flex; align-items: center; gap: 0.4rem; flex-wrap: wrap; }
+.pre-xi ol.plain { list-style: none; padding: 0; gap: 0.2rem; }
+.pre-xi .pos { display: inline-block; min-width: 2.6em; }
+.match-wait { display: flex; flex-wrap: wrap; align-items: center; gap: 0.6rem; justify-content: space-between; }
+
+/* ---------- Календар клубу: усі турніри ---------- */
+table.fixtures tr.next-row td { font-weight: 700; background: var(--accent-soft); }
+table.fixtures tr.comp-cup td:nth-child(2) small { color: var(--warn); font-weight: 600; }
+table.fixtures tr.comp-friendly td:nth-child(2) small { color: var(--muted); }
+.panel.next-cup { border-left: 4px solid var(--warn); }
