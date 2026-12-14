@@ -63,3 +63,32 @@ test('суперник-тренер: обирається дербі-супер�
   assert.ok(r.boost !== 1 && f.heat === 2);
   assert.ok(/Шахтар|Shakhtar/.test(FM.rivals.feudAfter(W, state, 2)) && f.w === 1);
 });
+
+test('ментальність — вибір, а не «завжди ва-банк»: аутсайдерові атака шкодить, з рівним — без явного виграшу', () => {
+  const side = (en, extra = {}) => { const players = W.squad(club(en).id); const formation = FM.bestFormation(players); return { club: club(en), players, formation, lineup: FM.pickLineup(players, formation), ...extra }; };
+  const ppg = (home, away, mentality, N = 500) => {
+    let pts = 0, goals = 0;
+    for (let i = 0; i < N; i++) {
+      const r = FM.match.play({ home: side(home, { mentality, manual: true }), away: side(away), seed: 'mt' + i, name: (p) => p.name, neutral: true });
+      pts += r.score[0] > r.score[1] ? 3 : r.score[0] === r.score[1] ? 1 : 0; goals += r.score[0] + r.score[1];
+    }
+    return { pts: pts / N, goals: goals / N };
+  };
+  const dogBal = ppg('Burnley', 'Arsenal', 'balanced'), dogAll = ppg('Burnley', 'Arsenal', 'overload');
+  assert.ok(dogAll.pts < dogBal.pts - 0.05, `аутсайдер: ва-банк ${dogAll.pts.toFixed(2)} проти ${dogBal.pts.toFixed(2)}`);
+  const eqBal = ppg('Brentford', 'Fulham', 'balanced'), eqAll = ppg('Brentford', 'Fulham', 'overload'), eqDef = ppg('Brentford', 'Fulham', 'contain');
+  assert.ok(Math.abs(eqAll.pts - eqBal.pts) < 0.15, `рівні: ва-банк ${eqAll.pts.toFixed(2)} проти ${eqBal.pts.toFixed(2)}`);
+  assert.ok(eqAll.goals > eqBal.goals * 1.15 && eqDef.goals < eqBal.goals * 0.9, `голи: ${eqDef.goals.toFixed(2)} / ${eqBal.goals.toFixed(2)} / ${eqAll.goals.toFixed(2)}`);
+  const favBal = ppg('Arsenal', 'Burnley', 'balanced'), favAtt = ppg('Arsenal', 'Burnley', 'attacking');
+  assert.ok(favAtt.pts > favBal.pts, `фаворит: атака ${favAtt.pts.toFixed(2)} проти ${favBal.pts.toFixed(2)}`);
+});
+
+test('кінець сезону: клуб гравця з малим складом (закінчились контракти) отримує юнаків до 18', () => {
+  const W2 = FM.createWorld(db);
+  const c = [...W2.clubs.values()].find((x) => x.nameEn === 'Padova');
+  const state = { clubId: c.id, season: FM.season.create(W2, 'ys') };
+  for (const id of c.players.slice(14)) W2.move(id, null);
+  assert.strictEqual(c.players.length, 14);
+  FM.dev.endSeason(W2, state);
+  assert.ok(c.players.length >= 18, `гравців: ${c.players.length}`);
+});

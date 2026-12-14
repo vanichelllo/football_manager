@@ -71,6 +71,9 @@ a { color: var(--accent); }
 .nav button:hover { background: var(--panel-2); }
 .nav button[aria-current="page"] { background: var(--accent-soft); color: var(--fg); font-weight: 600; }
 .nav button[disabled] { color: var(--muted); cursor: default; background: none; }
+.nav-h { margin: 0.7rem 0 0.15rem 0.75rem; color: var(--muted); font-size: 0.7rem; font-weight: 700; letter-spacing: 0.06em; text-transform: uppercase; }
+.nav-h:first-child { margin-top: 0; }
+.nav .nav-toggle { display: none; }
 .soon { font-size: 0.72rem; text-transform: uppercase; letter-spacing: 0.06em; color: var(--muted); }
 .side .foot { margin-top: auto; font-size: 0.8rem; color: var(--muted); padding: 0 0.25rem; }
 
@@ -93,6 +96,12 @@ a { color: var(--accent); }
   .nav { flex-direction: row; }
   .nav button { white-space: nowrap; }
   .nav button[disabled] { display: none; }
+  /* телефон: основні пункти завжди, решта — під «Ще» */
+  .nav-h, .nav .nav-more { display: none; }
+  .nav .nav-toggle { display: inline-block; color: var(--accent); font-weight: 600; }
+  .nav.open { flex-wrap: wrap; }
+  .nav.open .nav-more { display: inline-block; }
+  .side:has(.nav.open) { overflow-x: visible; }
   body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--panel); }
 }
 
@@ -413,7 +422,7 @@ table.cup .badge { width: 1.3rem; height: 1.3rem; font-size: 0; vertical-align: 
 .slot-main .pos { text-align: center; }
 .slot-extra { display: grid; grid-template-columns: 1fr 1fr; gap: 0.4rem; padding-left: 5.1rem; }
 .slot-extra select.tiny, .slot-main select.tiny { max-width: none; width: 100%; min-width: 0; }
-@media (max-width: 520px) { .slot-extra { padding-left: 0; } }
+@media (max-width: 520px) { .slot-extra { padding-left: 0; grid-template-columns: 1fr; } }
 .mp-dots { position: absolute; inset: 0; }
 .dot2 { position: absolute; width: 0.55rem; height: 0.55rem; border-radius: 50%; border: 1.5px solid #000; transform: translate(-50%, -50%); }
 @media (prefers-reduced-motion: no-preference) { .dot2 { transition: left 0.45s ease-out; } }
@@ -1145,6 +1154,13 @@ ul.stakes li.gold span:last-child { font-weight: 700; }
 .sp-ffp .msg-bad { margin: 0.4rem 0; }
 
 /* Передсезонне турне */
-.tour-opts { margin: 0.4rem 0 0.2rem; padding-left: 1.1rem; }
-.tour-opts li { display: block; margin: 0.3rem 0; border: 0; padding: 0; }
+.tour-opts { margin: 0.4rem 0 0.2rem; padding: 0; list-style: none; }
+.tour-opts li { display: flex; gap: 0.6rem; align-items: center; justify-content: space-between; margin: 0.35rem 0; border: 0; border-top: 1px solid var(--line); padding: 0.4rem 0 0; }
+.tour-opts li .btn { flex: none; }
 .tour-act { flex-wrap: wrap; }
+/* вкладки «Тактики»: липкі під верхньою панеллю, щоб перемикатися без прокрутки */
+.tac-tabs { margin-bottom: 0.6rem; }
+@media (max-width: 760px) { .tac-tabs { position: sticky; top: 0; z-index: 5; background: var(--bg); padding: 0.4rem 0; } }
+.sp-offers > summary { cursor: pointer; color: var(--accent); font-weight: 600; margin: 0.2rem 0; }
+details.analytics > summary { cursor: pointer; color: var(--accent); }
+details.analytics[open] > summary { margin-bottom: 0.8rem; }
