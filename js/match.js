@@ -496,7 +496,9 @@
       const share = mh / (mh + ma); // частка володіння господарів
       const rate = (t, o, sh) => {
         let r = 23 * (0.24 + 0.52 * sh); // моментів за матч
-        r *= 1 + 0.1 * t.mentality + 0.06 * o.mentality + 0.06 * t.passing; // довгі передачі — більше, але гірших моментів
+        // ментальність симетрична: атака дає моменти обом (простір для контратак), оборона — менше подій з обох боків.
+        // Фаворитові вигідно більше подій, аутсайдерові — менше; «ва-банк» не є найкращим за замовчуванням.
+        r *= 1 + 0.08 * t.mentality + (o.mentality > 0 ? 0.085 : 0.06) * o.mentality + 0.06 * t.passing; // довгі передачі — більше, але гірших моментів
         // рахунок: хто програє наприкінці — тисне, хто веде — тримає
         const diff = t.stats.goals - o.stats.goals;
         if (min > 60 && diff < 0) r *= 1.25; else if (min > 70 && diff > 0) r *= 0.85;
@@ -547,7 +549,7 @@
       const finish = (shooter.p.attrs.fin * 0.7 + shooter.p.attrs.dec * 0.3) / gq;
       q *= Math.min(1.5, Math.max(0.6, finish)) * FINISH_K;
       q *= (1 - 0.06 * t.passing * (t.passing > 0 && WX.directPenalty ? 1 / WX.directPenalty : 1)) * (1 + 0.05 * o.pressing); // високий пресинг суперника лишає простір за спиною
-      if (o.oppi.weakFoot) q *= 0.97; // змушують бити незручною ногою
+      if (o.oppi.weakFoot) q *= 0.95; // змушують бити незручною ногою
 
       if (R.chance(0.013)) return penalty(t, o, min, shooter, true); // пенальті (~0,3 за матч)
       const sp = shooter.p;
@@ -1066,7 +1068,7 @@
           t.stats.shots++; t.perf.get(x.p.id).shots++;
           const gkX = o.onPitch.find((y) => !y.out && y.slot.role === 'GK');
           shotAt = pos;
-          if (o.oppi.weakFoot) q *= 0.97;
+          if (o.oppi.weakFoot) q *= 0.95;
           const g0 = t.stats.goals, n0 = events.length;
           finishChance(t, o, current, kind, x, assist, q, gkX, gkX ? name(gkX.p) : 'воротар');
           const ev = events.slice(n0).find((e) => e.hl);
