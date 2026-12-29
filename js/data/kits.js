@@ -119,8 +119,12 @@
   /** Середній колір футболки — за ним видно, чи сплутаєш команди. */
   const SHARE = { plain: 0, sleeves: 0.15, stripes: 0.5, hoops: 0.5, halves: 0.5, quarters: 0.5, band: 0.2, pale: 0.3, sash: 0.2, diag: 0.5, cross: 0.25, check: 0.5 };
   const look = (k) => mix(k.shirt, k.second, SHARE[k.style]);
-  /** Чи схожі дві форми: за середнім кольором і за головними кольорами. */
-  const clash = (a, b) => diff(look(a), look(b)) < 62 || (a.style === 'plain' || b.style === 'plain' ? diff(a.shirt, b.shirt) < 52 : diff(a.shirt, b.shirt) < 40 && diff(a.second, b.second) < 40);
+  /** Чи майже однакові дві форми: за середнім кольором і за головними кольорами. */
+  const close = (a, b) => diff(look(a), look(b)) < 62 || (a.style === 'plain' || b.style === 'plain' ? diff(a.shirt, b.shirt) < 52 : diff(a.shirt, b.shirt) < 40 && diff(a.second, b.second) < 40);
+  /** Кольори, яких на футболці багато: у смугастої — обидва, в однотонної — один. */
+  const bulk = (k) => (SHARE[k.style] >= 0.45 ? [k.shirt, k.second] : [k.shirt]);
+  /** Чи сплутаєш команди на полі: майже однакові або однотонна форма кольору чужих смуг (білі проти біло-синіх). */
+  const clash = (a, b) => close(a, b) || ((bulk(a).length === 1 || bulk(b).length === 1) && bulk(a).some((x) => bulk(b).some((y) => diff(x, y) < 52)));
 
   let ids = null; // клуб з бази за id: назву клубу можна змінити, а форма лишається його
   const base = (c) => {
@@ -162,7 +166,7 @@
     const cand = [...first, COL('w'), COL('n'), COL('y'), COL('s'), COL('o')]
       .map((shirt) => ({ style: 'plain', shirt, second: diff(h.shirt, shirt) > 60 ? h.shirt : diff(h.second, shirt) > 60 ? h.second : lum(shirt) > 0.5 ? COL('n') : COL('w'), shorts: shirt, socks: shirt }));
     const far = (k) => diff(k.shirt, r.shirt) > 60 && (!SHARE[r.style] || diff(k.shirt, r.second) > 60); // не схожа на жоден колір суперника
-    return cand.find((k) => !clash(k, h) && !clash(k, r) && far(k)) || cand.find((k) => !clash(k, r)) || cand[2];
+    return cand.find((k) => !close(k, h) && !clash(k, r) && far(k)) || cand.find((k) => !clash(k, r)) || cand[2];
   }
   /** Форми двох команд на матч: гості перевдягаються, якщо кольори схожі. */
   function match(hc, ac) {
@@ -170,10 +174,17 @@
     return [h, clash(h, a) ? away(ac, h) : a];
   }
   const KEEPERS = [['#c9d91f', '#1b1d20'], ['#1fb6d6', '#14202b'], ['#f08a24', '#1b1d20'], ['#e86aa6', '#1b1d20'], ['#8a939c', '#17181b'], ['#b69cf2', '#1c1630'], ['#6b3fa0', '#17181b']];
-  /** Форма воротарів: якнайменше схожа на команди й одна на одну; за рівних — перша в списку. */
+  /** Судді: чорна форма, а якщо в темному грає хтось із команд — жовта, блакитна або рожева. */
+  const REFEREES = [['#1c1d20', '#f2d22e', '#141416'], ['#f2d22e', '#1c1d20', '#141416'], ['#7cc6ee', '#14213d', '#141416'], ['#ef7fae', '#1c1d20', '#141416']];
+  function referee(kits) {
+    const near = ([a]) => Math.min(...kits.flatMap((x) => [diff(a, look(x)), diff(a, x.shirt)]));
+    const r = REFEREES.find((x) => near(x) > 80) || REFEREES.slice().sort((a, b) => near(b) - near(a))[0];
+    return { style: 'plain', shirt: r[0], second: r[1], shorts: r[2], socks: r[2] };
+  }
+  /** Форма воротарів: якнайменше схожа на команди, на суддю й одна на одну; за рівних — перша в списку. */
   function keepers(kits) {
-    const out = [];
-    const far = (a) => Math.min(...kits.flatMap((x) => [diff(a, look(x)), diff(a, x.shirt)]), ...out.map((o) => diff(a, o.shirt)));
+    const out = [], ref = referee(kits).shirt;
+    const far = (a) => Math.min(diff(a, ref), ...kits.flatMap((x) => [diff(a, look(x)), diff(a, x.shirt)]), ...out.map((o) => diff(a, o.shirt)));
     for (let i = 0; i < 2; i++) {
       const best = Math.max(...KEEPERS.map(([a]) => Math.min(far(a), 90)));
       const k = KEEPERS.find(([a]) => Math.min(far(a), 90) === best);
@@ -187,6 +198,6 @@
     const k = home(c);
     return [k.shirt, diff(k.shirt, k.second) > 45 ? k.second : lum(k.shirt) > 0.5 ? PALETTE.n : PALETTE.w];
   }
-  FM.kits = { STYLES, PALETTE, CLUBS, NATIONS, parse, home, away, match, keepers, pair, clash, look, diff, lum, cloth };
+  FM.kits = { STYLES, PALETTE, CLUBS, NATIONS, parse, home, away, match, keepers, referee, pair, clash, look, diff, lum, cloth };
   if (typeof module !== 'undefined' && module.exports) module.exports = FM;
 })(typeof window !== 'undefined' ? window : globalThis);

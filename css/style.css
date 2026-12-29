@@ -581,6 +581,8 @@ li.act { align-items: center; }
 .hl-bar { display: flex; flex-wrap: wrap; align-items: baseline; gap: 0.4rem; margin: 0 0 0.8rem; padding: 0.7rem 1rem; border-radius: var(--radius);
   border: 1px solid var(--line); border-left: 6px solid var(--warn); background: var(--panel); font-size: 1.15rem; }
 .hl-bar[hidden] { display: none; }
+.hl-wrap { position: absolute; top: 0.6rem; left: 0.6rem; right: 0.6rem; z-index: 4; display: flex; justify-content: center; pointer-events: none; }
+.hl-wrap .hl-bar { margin: 0; padding: 0.45rem 0.9rem; font-size: 1.05rem; pointer-events: auto; box-shadow: 0 6px 20px rgba(0, 0, 0, 0.35); }
 .hl-bar.hl-attack { background: var(--hot); border-color: #e3b23c; }
 .hl-bar.hl-goal { background: var(--accent); color: var(--accent-fg); border-color: var(--accent); }
 .hl-bar.hl-goal .muted { color: var(--accent-fg); opacity: 0.85; }
@@ -731,16 +733,13 @@ th[aria-sort] { color: var(--fg); }
 .pitch2d .mp-six.l { left: -2px; border-left: 0; } .pitch2d .mp-six.r { right: -2px; border-right: 0; }
 .pitch2d .mp-goal { position: absolute; top: 44%; bottom: 44%; width: 1.2%; background: rgba(255, 255, 255, 0.85); }
 .pitch2d .mp-goal.l { left: 0; } .pitch2d .mp-goal.r { right: 0; }
-.pitch2d .dot2 { width: 0.95rem; height: 0.95rem; border-width: 2px; box-shadow: 0 1px 2px rgba(0, 0, 0, 0.4); }
-.pitch2d .dot2.has-ball { outline: 2px solid #fff; outline-offset: 1px; }
-.pitch2d .ball { width: 0.6rem; height: 0.6rem; z-index: 2; }
 @media (prefers-reduced-motion: no-preference) {
   .pitch2d .dot2 { transition: left 0.5s ease-out, top 0.5s ease-out; }
   .pitch2d .ball { transition: left 0.38s ease-out, top 0.38s ease-out; }
 }
-.mp-replay { position: absolute; top: 0.4rem; left: 0.5rem; font: 700 0.75rem/1 var(--font-display, inherit); letter-spacing: 0.1em; color: #fff; background: #c0392b; padding: 0.2rem 0.4rem; border-radius: 4px; z-index: 3; }
-.pitch2d.replaying { filter: saturate(0.6); }
-@media (max-width: 760px) { .pitch2d .dot2 { width: 0.7rem; height: 0.7rem; border-width: 1.5px; } }
+.mp-replay { position: absolute; top: 0.6rem; right: 0.6rem; font: 700 0.8rem/1 var(--font-display, inherit); letter-spacing: 0.1em; color: #fff; background: #d93a3a; padding: 0.3rem 0.5rem; border-radius: 4px; z-index: 4; }
+.mp-replay[hidden] { display: none; }
+.replaying .pitch2d { filter: saturate(0.6); }
 .cabinet-sum { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 0.5rem; margin-bottom: 0.8rem; }
 .cab-tile { display: grid; justify-items: center; gap: 0.1rem; padding: 0.6rem 0.3rem; border: 1px solid var(--line); border-radius: var(--radius); background: var(--panel-2); }
 .cab-tile b { font-size: 1.4rem; }
@@ -775,14 +774,19 @@ th[aria-sort] { color: var(--fg); }
 
 /* Детальний рушій: справжнє поле 105×68 */
 .mini-pitch.pitch2d.sim { height: auto; aspect-ratio: 105 / 68; max-height: 70vh; }
-.pitch2d.sim .dot2 { width: 0.7rem; height: 0.7rem; }
-.pitch2d.sim .dot2.has-ball { box-shadow: 0 0 0 2px #fff; z-index: 2; }
-.pitch2d.sim .ball { width: 0.45rem; height: 0.45rem; z-index: 3; }
+.mini-pitch.pitch2d { border: 0; border-radius: 10px; box-shadow: inset 0 0 0 3px rgba(255, 255, 255, 0.75), inset 0 0 70px rgba(0, 0, 0, 0.42), 0 6px 18px rgba(0, 0, 0, 0.35);
+  background: repeating-linear-gradient(90deg, rgba(255, 255, 255, 0.055) 0 5%, transparent 5% 10%), radial-gradient(120% 90% at 50% 45%, #5b9343, #3f7331); }
+.pitch2d .dot2 { width: 1.2rem; height: 1.2rem; display: grid; place-items: center; font: 700 0.74rem/1 var(--font-display, sans-serif); border-width: 2px; box-shadow: 0 3px 4px rgba(0, 0, 0, 0.4); }
+.pitch2d .dot2.has-ball { outline: 0; box-shadow: 0 0 0 2.5px #ffd84a, 0 3px 6px rgba(0, 0, 0, 0.5); z-index: 2; }
+.pitch2d .dot2.has-ball::after { content: attr(data-n); position: absolute; top: calc(100% + 5px); left: 50%; transform: translateX(-50%); white-space: nowrap;
+  font: 600 0.75rem/1 var(--font, sans-serif); color: #fff; background: rgba(12, 16, 22, 0.82); padding: 3px 6px; border-radius: 5px; }
+.pitch2d .dot2.has-ball.low::after { top: auto; bottom: calc(100% + 5px); }
+.pitch2d .ball { width: 0.62rem; height: 0.62rem; box-shadow: 0 2px 3px rgba(0, 0, 0, 0.5); z-index: 3; }
+.pitch2d .ball.held { margin: 0.62rem 0 0 0.62rem; }
 @media (prefers-reduced-motion: no-preference) {
   .pitch2d.sim .dot2 { transition: left 0.1s linear, top 0.1s linear; }
   .pitch2d.sim .ball { transition: left 0.1s linear, top 0.1s linear; }
 }
-.mp-holder { font-size: 0.8rem; min-height: 1.2em; margin-top: -0.4rem; margin-bottom: 0.4rem; }
 .mini-pitch.pitch2d.sim { max-width: 48rem; margin-inline: auto; }
 /* розмітка в масштабі: штрафний 16,5×40,3 м, воротарський 5,5×18,3 м, коло 9,15 м, ворота 7,32 м */
 .pitch2d.sim .mp-box { top: 20.4%; bottom: 20.4%; width: 15.7%; }
@@ -887,7 +891,6 @@ th[aria-sort] { color: var(--fg); }
 .v3d-wrap { position: relative; width: 100%; aspect-ratio: 16 / 9; max-height: 64vh; border-radius: var(--radius); overflow: hidden; background: #0d1116; margin-bottom: 0.8rem; }
 @media (max-width: 760px) { .v3d-wrap { aspect-ratio: 4 / 3; } }
 .v3d-canvas { display: block; width: 100%; height: 100%; }
-.v3d-wrap.replaying::after { content: "ПОВТОР"; position: absolute; top: 0.5rem; left: 0.6rem; font: 700 0.8rem/1 var(--font-display); letter-spacing: 0.1em; color: #fff; background: #d93a3a; padding: 0.25rem 0.5rem; border-radius: 3px; }
 
 /* Профіль гравця: радар, картка, повний набір атрибутів */
 .pcard-top { display: grid; grid-template-columns: minmax(0, 15rem) minmax(0, 1fr) minmax(0, 11rem); gap: 1rem; align-items: start; }
@@ -958,7 +961,6 @@ label.ti-item small { flex-basis: 100%; padding-left: 1.6rem; margin-top: -0.2re
 .match-report p { max-width: 70ch; }
 .match-report .mr-facts { margin-top: 0.6rem; font-size: 0.9rem; }
 /* 3D: накладки трансляції */
-.v3d-wrap.replaying::after { left: auto; right: 0.6rem; }
 .v3o-score { position: absolute; top: 0.5rem; left: 0.5rem; z-index: 2; display: flex; align-items: center; gap: 0.3rem; padding: 0.2rem; border-radius: 4px; background: rgba(8, 12, 16, 0.82); color: #fff; font: 600 0.85rem/1 var(--font-display, sans-serif); }
 .v3o-score:empty { display: none; }
 .v3o-score b { min-width: 2.2rem; text-align: center; font-size: 1rem; }
@@ -969,7 +971,7 @@ label.ti-item small { flex-basis: 100%; padding-left: 1.6rem; margin-top: -0.2re
 .v3o-mk { position: absolute; top: 50%; width: 10px; height: 10px; margin: -5px 0 0 -5px; border-radius: 50%; border: 2px solid #fff; }
 .v3o-mk.red { background: #d93a3a; border-radius: 2px; width: 7px; height: 10px; }
 .v3o-ticker { position: absolute; left: 0; right: 0; bottom: 0; z-index: 2; padding: 0.45rem 0.7rem; background: linear-gradient(transparent, rgba(8, 12, 16, 0.9) 35%); color: #fff; font-size: 0.85rem; line-height: 1.3; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-@media (max-width: 560px) { .v3o-ticker { white-space: normal; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; font-size: 0.78rem; } .v3o-line { bottom: 3.1rem; } }
+@media (max-width: 560px) { .v3o-ticker { white-space: normal; font-size: 0.8rem; } .v3o-ticker span { display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; } .v3o-line { bottom: 3.2rem; } }
 
 /* Екран трансляції: верхня панель, вкладки, поділений екран, налаштування, шкала матчу, коментар */
 .bc { display: flex; flex-direction: column; gap: 0.5rem; margin-bottom: 1rem; }
@@ -1042,7 +1044,15 @@ label.ti-item small { flex-basis: 100%; padding-left: 1.6rem; margin-top: -0.2re
 .bc-poss-bar { display: flex; height: 0.5rem; border-radius: 3px; overflow: hidden; background: var(--line); }
 .bc-poss-bar i { display: block; height: 100%; }
 .bc-comm { padding: 0.55rem 0.9rem; background: var(--panel); border: 1px solid var(--line); border-left: 4px solid transparent; border-radius: var(--radius); text-align: center; font-weight: 600; min-height: 2.6rem; }
-.bc .v3o-score, .bc .v3o-ticker, .bc .v3o-line { display: none; }
+.bc:not(.stage) :is(.v3o-score, .v3o-ticker, .v3o-line) { display: none; } /* навколо картинки вже є табло, шкала й коментар */
+.bc-screen { position: relative; }
+.bc-cap { position: absolute; left: 0.8rem; bottom: 1rem; z-index: 4; max-width: calc(100% - 1.6rem); display: grid; gap: 0.2rem; padding: 0.55rem 1rem 0.6rem 0.8rem; border-left: 6px solid var(--tc, #fff); border-radius: 4px;
+  background: rgba(8, 12, 16, 0.86); color: #fff; pointer-events: none; }
+.bc-cap[hidden] { display: none; }
+.bc-cap b { font: 700 1.5rem/1.1 var(--font-display, sans-serif); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bc-cap b i { font-style: normal; opacity: 0.7; margin-right: 0.5rem; }
+.bc-cap small { color: #cfd6dd; font-size: 0.85rem; }
+@media (prefers-reduced-motion: no-preference) { .bc-cap:not([hidden]) { animation: cap-in 0.35s ease-out; } @keyframes cap-in { from { transform: translateX(-1.5rem); opacity: 0; } } }
 @media (max-width: 900px) {
   .bc-body.split, .bc-body.split.side-left { grid-template-columns: minmax(0, 1fr); }
   .bc-body.split.side-left .bc-side { order: 0; }
@@ -1165,3 +1175,67 @@ ul.stakes li.gold span:last-child { font-weight: 700; }
 .sp-offers > summary { cursor: pointer; color: var(--accent); font-weight: 600; margin: 0.2rem 0; }
 details.analytics > summary { cursor: pointer; color: var(--accent); }
 details.analytics[open] > summary { margin-bottom: 0.8rem; }
+
+/* ---------- Іконки: один стиль для меню й кнопок ---------- */
+.ic { width: 1.25em; height: 1.25em; flex: none; vertical-align: -0.28em; fill: none; stroke: currentColor; stroke-width: 1.7; stroke-linecap: round; stroke-linejoin: round; }
+.ic .solid { fill: currentColor; stroke: none; }
+.bc-ib { display: inline-grid; place-items: center; }
+
+/* ---------- Матч на весь екран ---------- */
+html.bc-lock, html.bc-lock body { overflow: hidden; }
+.bc.stage { position: fixed; inset: 0; z-index: 90; margin: 0; gap: 0; background: var(--bg); overflow: hidden;
+  padding: env(safe-area-inset-top, 0px) env(safe-area-inset-right, 0px) env(safe-area-inset-bottom, 0px) env(safe-area-inset-left, 0px); }
+.bc.stage > * { flex: none; border-radius: 0; }
+.bc.stage :is(.bc-side, .bc-split, .bc-sub, .view-bar, .bc-comm, .bc-timeline, .bc-chip, .bc-ment > span) { display: none; }
+.bc.stage .bc-top { order: 0; border-width: 0 0 1px; }
+.bc.stage .bc-body { order: 1; flex: 1 1 0; min-height: 0; display: block; overflow: auto; -webkit-overflow-scrolling: touch; }
+.bc.stage .bc-bar { order: 2; border-width: 1px 0 0; padding: 0.45rem 0.5rem; justify-content: center; }
+.bc.stage .bc-nav { order: 3; padding: 0.35rem 0.5rem 0.45rem; background: var(--panel); justify-content: center; }
+.bc.stage .bc-tabs { flex-wrap: nowrap; overflow-x: auto; }
+.bc.stage .bc-tabs button { min-height: 2.4rem; }
+.bc.stage .bc-play { margin: 0; }
+.bc.stage .bc-ib { min-width: 2.75rem; height: 2.6rem; font-size: 1.1rem; }
+.bc.stage .bc-acts { flex-wrap: nowrap; }
+.bc.stage .bc-acts .btn { min-height: 2.5rem; white-space: nowrap; }
+.bc.stage .bc-ment select { max-width: 9.5rem; min-height: 2.5rem; }
+.bc.stage .bc-settings { position: absolute; left: 0; right: 0; bottom: 0; z-index: 8; max-height: 88%; overflow: auto; border-radius: 12px 12px 0 0; }
+.bc.stage .bc-pane:not([hidden]) { min-height: 100%; }
+.bc.stage:not([data-tab="pitch"]) .bc-pane { padding: 0.6rem; }
+/* вкладка «Поле»: картинка на все вільне місце, табло й коментар — поверх неї */
+.bc.stage[data-tab="pitch"] .bc-top { display: none; }
+.bc.stage[data-tab="pitch"] .bc-body { overflow: hidden; background: #0a0d12; }
+.bc.stage[data-tab="pitch"] :is(.bc-main, .bc-pane, .pitch-panel, .bc-screen) { height: 100%; }
+.bc.stage .bc-screen { container-type: size; }
+.bc.stage .v3d-wrap { height: 100%; max-height: none; aspect-ratio: auto; border-radius: 0; }
+.bc.stage .mini-pitch.pitch2d.sim { position: absolute; left: 50%; top: 50%; width: min(100cqw - 1rem, (100cqh - 7rem) * 105 / 68); max-width: none; max-height: none; margin: 0; transform: translate(-50%, -50%); }
+.bc.stage .v3o-score { font-size: 0.95rem; padding: 0.3rem; }
+.bc.stage .v3o-score b { font-size: 1.15rem; }
+.bc.stage .v3o-team { font-size: 0.85rem; }
+@media (max-width: 560px) { .hl-wrap .hl-bar { font-size: 0.9rem; padding: 0.35rem 0.7rem; } }
+.bc.stage .hl-wrap { top: 3.1rem; }
+.bc.stage .hl-wrap .hl-bar { font-size: 0.95rem; }
+.bc.stage .bc-cap { bottom: 4.2rem; }
+/* телефон сторч, 2D: поле теж сторч, господарі атакують угору; кружечки й підписи лишаються рівними */
+@media (orientation: portrait) {
+  .bc.stage .bc-bar { flex-direction: column; gap: 0.4rem; }
+  .bc.stage .mini-pitch.pitch2d.sim { width: min(100cqh - 7.4rem, (100cqw - 1rem) * 105 / 68); transform: translate(-50%, -50%) rotate(-90deg); }
+  .bc.stage .pitch2d.sim .dot2 { transform: translate(-50%, -50%) rotate(90deg); }
+}
+/* телефон боком і комп'ютер: картинка на весь екран, кнопки — напівпрозорі поверх неї */
+@media (orientation: landscape) {
+  .bc.stage[data-tab="pitch"] { --panel: rgba(10, 14, 20, 0.62); --bg: rgba(255, 255, 255, 0.1); --fg: #fff; --line: rgba(255, 255, 255, 0.24); --muted: #cfd6dd; color: #fff; background: #0a0d12; }
+  .bc.stage[data-tab="pitch"] .bc-body { position: absolute; inset: 0; }
+  .bc.stage[data-tab="pitch"] .bc-nav { position: absolute; z-index: 5; top: calc(0.5rem + env(safe-area-inset-top, 0px)); right: calc(0.5rem + env(safe-area-inset-right, 0px)); padding: 0; background: none; }
+  .bc.stage[data-tab="pitch"] .bc-tabs button { min-height: 2.1rem; padding: 0.2rem 0.6rem; font-size: 0.85rem; }
+  .bc.stage[data-tab="pitch"] .bc-bar { position: absolute; z-index: 5; bottom: calc(0.5rem + env(safe-area-inset-bottom, 0px)); left: calc(0.5rem + env(safe-area-inset-left, 0px)); right: calc(0.5rem + env(safe-area-inset-right, 0px));
+    padding: 0; border: 0; background: none; justify-content: space-between; flex-wrap: nowrap; }
+  .bc.stage[data-tab="pitch"] :is(.bc-acts .btn, .bc-ment select, .bc-ib) { background: var(--panel); border-color: var(--line); color: #fff; min-height: 0; height: 2.4rem; }
+  .bc.stage[data-tab="pitch"] .bc-ment select option { color: #111; }
+  .bc.stage[data-tab="pitch"] .bc-settings { --panel: #12171d; --bg: #1d242c; background: #12171d; left: auto; right: 0; width: min(34rem, 100%); }
+  .bc.stage .v3o-score { left: calc(0.5rem + env(safe-area-inset-left, 0px)); }
+  .bc.stage .v3o-ticker { bottom: 3.2rem; padding: 0.35rem 0.8rem; background: linear-gradient(90deg, rgba(8, 12, 16, 0.8), rgba(8, 12, 16, 0.55) 60%, transparent); display: block; white-space: nowrap; }
+  .bc.stage .v3o-line { bottom: 0; left: 0; right: 0; }
+  .bc.stage .bc-cap { bottom: 5.6rem; }
+  .bc.stage .hl-wrap { top: 0.6rem; }
+  .bc.stage .mp-replay { top: 3.4rem; }
+}

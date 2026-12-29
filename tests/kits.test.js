@@ -55,6 +55,21 @@ test('у жодному матчі ліги команди й воротарі �
   assert.ok(change / all < 0.35, `гості перевдягаються надто часто: ${(100 * change / all).toFixed(0)}%`);
 });
 
+test('смугаста форма не зустрічається з однотонною кольору її смуг, а суддю видно серед обох команд і воротарів', () => {
+  // раніше біле «Динамо» виходило проти біло-синіх «Квінз Парк Рейнджерс»
+  const [x, y] = K.match(club('Queens Park Rangers'), club('Dynamo Kyiv'));
+  assert.ok(K.diff(y.shirt, x.shirt) > 52 && K.diff(y.shirt, x.second) > 52, `гості у ${y.shirt} проти ${x.shirt}/${x.second}`);
+  for (const l of db.leagues) {
+    const cs = db.clubs.filter((c) => c.league === l.id);
+    for (const h of cs) for (const a of cs) {
+      if (h === a) continue;
+      const ks = K.match(h, a), gk = K.keepers(ks), ref = K.referee(ks);
+      for (const k of ks) assert.ok(K.diff(ref.shirt, k.shirt) > 60, `${h.nameEn} – ${a.nameEn}: суддя ${ref.shirt} як гравець ${k.shirt}`);
+      for (const k of gk) assert.ok(K.diff(ref.shirt, k.shirt) > 40, `${h.nameEn} – ${a.nameEn}: суддя ${ref.shirt} як воротар ${k.shirt}`);
+    }
+  }
+});
+
 test('свої кольори клубу важливіші за таблицю, а зміна назви форму не міняє', () => {
   const b = club('Barcelona');
   assert.strictEqual(K.home({ ...b, colors: ['#00ff00', '#000000'], kitOwn: true }).style, 'plain');
