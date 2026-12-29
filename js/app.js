@@ -77,8 +77,9 @@
 
   function badge(c, big) {
     const b = el('div.badge' + (big ? '.big' : ''), { title: clubName(c), 'aria-hidden': 'true' }, el('span', c.code));
-    b.style.setProperty('--c1', c.colors[0] || '#ccc');
-    b.style.setProperty('--c2', c.colors[1] || c.colors[0] || '#333');
+    const [c1, c2] = FM.kits.pair(c);
+    b.style.setProperty('--c1', c1);
+    b.style.setProperty('--c2', c2);
     return b;
   }
 
@@ -135,8 +136,7 @@
   function applySkin(club) {
     const r = document.documentElement;
     r.dataset.skin = skin;
-    const c = (club && club.colors) || ['#2b5c8a', '#ffffff'];
-    const [a, b] = [c[0], c[1] || '#ffffff'];
+    const [a, b] = club ? FM.kits.pair(club) : ['#2b5c8a', '#ffffff'];
     r.style.setProperty('--club', a); r.style.setProperty('--club-2', b); r.style.setProperty('--club-fg', readableOn(a));
     // акцент на темному тлі: світліший з кольорів клубу, якщо він не надто темний; інакше — блакитний гри
     const hi = [a, b].filter((x) => lum(x) > 0.28 && lum(x) < 0.97).sort((x, y) => Math.abs(lum(x) - 0.6) - Math.abs(lum(y) - 0.6))[0] || (lum(a) >= 0.97 || lum(b) >= 0.97 ? '#e8edf2' : '#5fb0ff');
@@ -2943,7 +2943,7 @@
       const atk = k === 0 ? 1 : -1;
       const sx = k === 0 ? e.hl.x : 100 - e.hl.x, sy = (k === 0 ? e.hl.y : 100 - e.hl.y);
       hlBar.hidden = false; hlBar.className = 'hl-bar hl-attack';
-      hlBar.style.borderLeftColor = team.colors[0];
+      hlBar.style.borderLeftColor = FM.kits.pair(team)[0];
       hlBar.replaceChildren(el('b', `⚡ ${e.hl.out === 'pen' || e.hl.kind === 'pen' ? 'Пенальті' : 'Небезпечна атака'} — ${clubName(team)}`), el('span.muted', ` ${e.min}′`));
       if (!SIMV) {
         moveBall(50 + atk * 18, 50 + (sy - 50) * 0.4);
@@ -2966,14 +2966,8 @@
     const miniPitch = el('div.mini-pitch.pitch2d' + (SIMV ? '.sim' : ''), { 'aria-hidden': 'true' }, [el('span.mp-half'), el('span.mp-circle'), el('span.mp-box.l'), el('span.mp-box.r'),
       el('span.mp-six.l'), el('span.mp-six.r'), el('span.mp-goal.l'), el('span.mp-goal.r'), dots, ball, replayTag]);
     const dotEls = new Map();
-    // форма команд на полі: якщо кольори схожі — гості в запасній (другий колір клубу або помаранчева)
-    const kit = (() => {
-      const rgb = (h) => { h = String(h || '').replace('#', ''); if (h.length === 3) h = h.split('').map((c) => c + c).join(''); const n = parseInt(h, 16); return Number.isNaN(n) ? null : [n >> 16, (n >> 8) & 255, n & 255]; };
-      const far = (a, b) => { const x = rgb(a), y = rgb(b); return !x || !y || Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]) > 120; };
-      const h = hs.club.colors || ['#ffffff', '#000000'], a = as.club.colors || ['#222222', '#ffffff'];
-      const hb = h[1] || '#000', away = far(h[0], a[0]) ? [a[0], a[1] || '#000'] : far(h[0], a[1]) && a[1] ? [a[1], a[0]] : ['#f07a2a', '#222'];
-      return [[h[0], hb], away];
-    })();
+    const kits = FM.kits.match(hs.club, as.club); // повна форма (js/data/kits.js): гості перевдягаються, якщо кольори схожі
+    const kit = kits.map((k) => [k.shirt, k.second]);
     let possK = 0, carrier = null, hlActive = false, replaying = false;
     const trail = []; let lastGoal = null;
     const R2 = FM.rng(`2d-${Date.now()}`);
@@ -3436,7 +3430,7 @@
       if (!e) return;
       const team = e.team === 0 ? hs.club : as.club, kind = e.hl && e.hl.kind;
       hlTimers.forEach(clearTimeout); hlTimers = [];
-      hlBar.hidden = false; hlBar.className = 'hl-bar hl-attack'; hlBar.style.borderLeftColor = team.colors[0];
+      hlBar.hidden = false; hlBar.className = 'hl-bar hl-attack'; hlBar.style.borderLeftColor = FM.kits.pair(team)[0];
       hlBar.replaceChildren(el('b', `⚡ ${kind === 'pen' ? 'Пенальті' : kind === 'corner' ? 'Кутовий' : kind === 'freekick' ? 'Штрафний' : 'Небезпечна атака'} — ${clubName(team)}`));
       previewOn = true;
     }
@@ -5898,18 +5892,20 @@
   function screenEditClub(id) {
     const c = W.club(id);
     if (!c) return [el('p', 'Клуб не знайдено.')];
-    const d = { name: c.name, nameEn: c.nameEn, code: c.code, stadium: c.stadium || '', capacity: c.capacity || '', founded: c.founded || '', c1: c.colors[0] || '#cccccc', c2: c.colors[1] || '#333333' };
+    const d = { name: c.name, nameEn: c.nameEn, code: c.code, stadium: c.stadium || '', capacity: c.capacity || '', founded: c.founded || '', c1: FM.kits.pair(c)[0], c2: FM.kits.pair(c)[1] };
+    const c0 = [d.c1, d.c2];
     const field = (label, key, type = 'text', extra = {}) => el('div.field', [el('label', { for: 'c-' + key }, label),
       el('input', { id: 'c-' + key, type, value: d[key], ...extra, oninput: (e) => { d[key] = e.target.value; if (key === 'c1' || key === 'c2' || key === 'code') drawBadge(); } })]);
     const badgeBox = el('div');
-    const drawBadge = () => badgeBox.replaceChildren(badge({ ...c, code: d.code.toUpperCase().slice(0, 4), colors: [d.c1, d.c2] }, true));
+    const drawBadge = () => badgeBox.replaceChildren(badge({ ...c, code: d.code.toUpperCase().slice(0, 4), colors: [d.c1, d.c2], kitOwn: true }, true));
     drawBadge();
     const save = () => {
       Object.assign(c, {
         name: d.name.trim() || c.name, nameEn: d.nameEn.trim() || c.nameEn, code: (d.code.trim() || c.code).toUpperCase().slice(0, 4),
         stadium: d.stadium.trim() || null, capacity: d.capacity === '' ? null : clampInt(d.capacity, 100, 150000),
-        founded: d.founded === '' ? null : clampInt(d.founded, 1850, 2026), colors: [d.c1, d.c2], edited: true,
+        founded: d.founded === '' ? null : clampInt(d.founded, 1850, 2026), edited: true,
       });
+      if (d.c1 !== c0[0] || d.c2 !== c0[1]) Object.assign(c, { colors: [d.c1, d.c2], kitOwn: true }); // свої кольори замість справжньої форми
       saveGame(); go(id === state.clubId ? 'overview' : 'club-' + id);
     };
     return [
@@ -5922,7 +5918,7 @@
       el('div.actions', [
         el('button.btn.primary', { type: 'button', onclick: save }, 'Зберегти'),
         el('button.btn', { type: 'button', onclick: () => go(id === state.clubId ? 'overview' : 'club-' + id) }, 'Скасувати'),
-        el('button.btn', { type: 'button', onclick: () => { W.resetClub(id, ['name', 'nameEn', 'code', 'stadium', 'capacity', 'founded', 'colors']); delete c.edited; saveGame(); render(); } }, 'Повернути реальні дані'),
+        el('button.btn', { type: 'button', onclick: () => { W.resetClub(id, ['name', 'nameEn', 'code', 'stadium', 'capacity', 'founded', 'colors']); delete c.edited; delete c.kitOwn; saveGame(); render(); } }, 'Повернути реальні дані'),
       ]),
     ];
   }
