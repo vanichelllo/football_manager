@@ -68,8 +68,11 @@ a { color: var(--accent); }
 .nav { display: flex; flex-direction: column; gap: 2px; }
 .nav button {
   text-align: left; border: 0; background: none; padding: 0.5rem 0.7rem; border-radius: var(--radius);
-  cursor: pointer; display: flex; justify-content: space-between; align-items: center;
+  cursor: pointer; display: flex; gap: 0.6rem; align-items: center;
 }
+.nav .ic { color: var(--muted); }
+.nav button[aria-current="page"] .ic { color: var(--accent); }
+.nav-t { flex: 1; min-width: 0; display: flex; justify-content: space-between; align-items: center; }
 .nav button:hover { background: var(--panel-2); }
 .nav button[aria-current="page"] { background: var(--accent-soft); color: var(--fg); font-weight: 600; }
 .nav button[disabled] { color: var(--muted); cursor: default; background: none; }
@@ -95,15 +98,22 @@ a { color: var(--accent); }
     border-right: 0; border-bottom: 1px solid var(--line); overflow-x: auto;
   }
   .side .club-head b, .side .foot { display: none; }
-  .nav { flex-direction: row; }
-  .nav button { white-space: nowrap; }
+  /* меню — стрічка вкладок: іконка, під нею підпис */
+  .side { gap: 0.5rem; padding-block: 0.3rem; }
+  .nav { flex-direction: row; gap: 0; }
+  .nav button { white-space: nowrap; flex: none; flex-direction: column; justify-content: center; gap: 0.2rem; min-width: 4.1rem; padding: 0.35rem 0.45rem; font-size: 0.72rem; line-height: 1.15; position: relative; }
+  .nav .ic { width: 1.4rem; height: 1.4rem; }
+  .nav-t { flex: none; }
+  .nav button .count { position: absolute; top: 0.1rem; left: calc(50% + 0.3rem); margin: 0; font-size: 0.64rem; }
   .nav button[disabled] { display: none; }
   /* телефон: основні пункти завжди, решта — під «Ще» */
   .nav-h, .nav .nav-more { display: none; }
-  .nav .nav-toggle { display: inline-block; color: var(--accent); font-weight: 600; }
-  .nav.open { flex-wrap: wrap; }
-  .nav.open .nav-more { display: inline-block; }
-  .side:has(.nav.open) { overflow-x: visible; }
+  .nav .nav-toggle { display: flex; color: var(--accent); font-weight: 600; }
+  .nav .nav-toggle .ic { color: inherit; }
+  .nav.open { display: grid; flex: 1; grid-template-columns: repeat(auto-fill, minmax(4.9rem, 1fr)); gap: 0.15rem; }
+  .nav.open button { min-width: 0; }
+  .nav.open .nav-more { display: flex; }
+  .side:has(.nav.open) { overflow: visible auto; max-height: calc(100dvh - 6.5rem); align-items: flex-start; }
   body::before { content: ""; position: fixed; inset: 0 0 auto; height: env(safe-area-inset-top, 0px); z-index: 10; background: var(--panel); }
 }
 
@@ -160,10 +170,17 @@ td.name { font-weight: 600; }
 
 /* ---------- Картка гравця ---------- */
 .player-top { display: flex; flex-wrap: wrap; gap: 1rem; align-items: center; }
-.player-top .shirt {
-  width: 3.6rem; height: 3.6rem; border-radius: var(--radius); display: grid; place-items: center;
-  font: 700 1.5rem/1 var(--font-display); border: 1px solid var(--line);
+.face { display: block; width: 100%; height: auto; border-radius: var(--radius); }
+.face.sm { display: inline-block; width: 1.9rem; height: 1.9rem; margin: -0.3rem 0.5rem -0.3rem 0; vertical-align: middle; border-radius: 4px; }
+.face-big { position: relative; width: 5.4rem; flex: none; }
+.player-top > .face-big + div { flex: 1 1 11rem; }
+.face-big b {
+  position: absolute; right: -0.35rem; bottom: -0.35rem; min-width: 1.9rem; padding: 0.22rem 0.35rem; border-radius: var(--radius); text-align: center;
+  font: 700 1.1rem/1.1 var(--font-display); background: var(--panel); color: var(--fg); border: 1px solid var(--line);
 }
+table.compare th .face { width: 4rem; margin-bottom: 0.4rem; }
+table.compare thead th { white-space: normal; min-width: 6rem; }
+table.compare thead th a { display: block; }
 .attrs { display: grid; gap: 1rem; grid-template-columns: repeat(auto-fit, minmax(min(100%, 210px), 1fr)); }
 .attrs ul { list-style: none; margin: 0.5rem 0 0; padding: 0; }
 .attrs li { display: flex; justify-content: space-between; padding: 0.22rem 0; border-bottom: 1px dashed var(--line); }
@@ -496,6 +513,8 @@ ul.calendar li.cal.now { background: var(--accent-soft); border-radius: 6px; pad
 /* Порівняння гравців */
 .player-top > .actions { margin-left: auto; }
 .player-top > .actions .edit-btn { margin-left: 0; }
+table.compare { display: table; } /* .compare — ще й смуги статистики матчу, вони flex */
+table.compare tr.group { display: table-row; }
 table.compare th[scope="row"] { text-transform: none; letter-spacing: 0; font: 500 0.9rem/1.3 var(--font-body); color: var(--muted); background: transparent; position: static; text-align: left; }
 table.compare td { font-variant-numeric: tabular-nums; }
 table.compare td.best { color: var(--accent); font-weight: 700; }
@@ -832,6 +851,8 @@ th[aria-sort] { color: var(--fg); }
 [data-skin="classic"] .tabs button[aria-pressed="true"] { background: var(--club-hi, var(--accent)); color: var(--club-hi-fg, #07121d); }
 @media (max-width: 760px) {
   [data-skin="classic"] .side .club-head { margin: 0; padding: 0.3rem; border-bottom: 0; border-radius: 3px; }
+  [data-skin="classic"] .nav button { border-left: 0; border-bottom: 2px solid transparent; }
+  [data-skin="classic"] .nav button[aria-current="page"] { border-bottom-color: var(--club-hi, var(--accent)); }
 }
 
 /* Профіль гравця з вкладками */

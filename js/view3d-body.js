@@ -7,14 +7,10 @@
   const MAX = 72; // гравці, заміни, судді, тренери й запасні разом
   const TAU = Math.PI * 2;
   const clamp = (v, a, b) => Math.max(a, Math.min(b, v));
-  const hash = (s) => { let h = 0; for (let i = 0; i < s.length; i++) h = (h * 31 + s.charCodeAt(i)) | 0; return Math.abs(h); };
   const turn = (a, b) => { let d = a - b; while (d > Math.PI) d -= TAU; while (d < -Math.PI) d += TAU; return d; }; // різниця кутів
   const ease = (t) => t * t * (3 - 2 * t);
   const bump = (t, a, b) => (t <= a || t >= b ? 0 : Math.sin((Math.PI * (t - a)) / (b - a)));
 
-  // Зовнішності справжніх гравців у базі немає, тож гра її не вгадує: відтінки шкіри нейтральні, зачіски — випадкові, але сталі.
-  const SKIN = ['#e6b893', '#d9a67e', '#c99369', '#b98057'];
-  const HAIR = ['#1a1411', '#33231a', '#54371f', '#75552f', '#0e0e0e'];
   const BOOTS = ['#14161a', '#f1f1ec', '#e6f03a', '#e5463a', '#2f7de0', '#14161a', '#f39a2c'];
   /** Тривалість дій, секунди гри. */
   const DUR = { kick: 0.45, head: 0.7, dive: 1.7, catch: 1.0, slide: 1.1, block: 0.6, fall: 1.5, celebrate: 3.4, trap: 0.4, throw: 1.1 };
@@ -104,7 +100,7 @@
      * look: { kit: { style, shirt, second, shorts, socks }, num, name, sponsor, long — довгі рукави, glove — колір рукавиць }.
      */
     function make(id, look) {
-      const { kit } = look, h = hash(String(id)), skin = SKIN[h % SKIN.length], hair = HAIR[(h >> 3) % HAIR.length];
+      const { kit } = look, { h, skin, hair, cut, beard } = FM.portrait.look(id); // той самий вигляд, що на портреті
       const g = new THREE.Group(); g.rotation.order = 'YXZ'; g.matrixWorldAutoUpdate = false;
       const F = { g };
       const joint = (parent, x, y, z, order) => { const j = new THREE.Group(); j.position.set(x, y, z); if (order) j.rotation.order = order; parent.add(j); return j; };
@@ -115,9 +111,8 @@
       part(F, 'neck', skin, [0, 0.565, 0.005], spine);
       part(F, 'head', skin, [0, 0.115, 0.012], headG); part(F, 'nose', skin, [0, 0.10, 0.122], headG);
       for (const s of [-1, 1]) part(F, 'ear', skin, [s * 0.095, 0.108, 0.005], headG);
-      const cut = (h >> 9) % 8; // зачіска: коротка, пишна, «їжак», густа, довша, лиса
       if (cut !== 7) part(F, 'hair', hair, [0, cut === 3 ? 0.135 : 0.122, cut === 3 ? -0.012 : -0.004], headG, [[1, 1, 1], [1, 1, 1], [1, 1, 1], [1.22, 1.2, 1.2], [1, 0.92, 1], [1.05, 1.1, 1.06], [1.02, 1, 1.02]][cut]);
-      if ((h >> 13) % 3 === 0) part(F, 'beard', hair, [0, 0.113, 0.016], headG);
+      if (beard) part(F, 'beard', hair, [0, 0.113, 0.016], headG);
       const leg = (x) => {
         const hip = joint(pelvis, x, -0.07, 0, 'YXZ'), knee = joint(hip, 0, -0.42, 0);
         part(F, 'shortLeg', kit.shorts, [0, 0, 0], hip); part(F, 'thigh', skin, [0, 0, 0], hip);

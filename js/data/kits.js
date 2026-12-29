@@ -198,6 +198,6 @@
     const k = home(c);
     return [k.shirt, diff(k.shirt, k.second) > 45 ? k.second : lum(k.shirt) > 0.5 ? PALETTE.n : PALETTE.w];
   }
-  FM.kits = { STYLES, PALETTE, CLUBS, NATIONS, parse, home, away, match, keepers, referee, pair, clash, look, diff, lum, cloth };
+  FM.kits = { STYLES, PALETTE, CLUBS, NATIONS, parse, home, away, match, keepers, referee, pair, clash, look, diff, lum, cloth, mix };
   if (typeof module !== 'undefined' && module.exports) module.exports = FM;
 })(typeof window !== 'undefined' ? window : globalThis);
