@@ -1077,30 +1077,49 @@
       const tot = possT[0] + possT[1];
       return tot ? possT[0] / tot : 0.5;
     }
-    /** Кадри удару серії пенальті: виконавець біля точки, воротар на лінії, решта — у центральному колі. */
+    /**
+     * Кадри удару серії пенальті (7 с гри): розбіг, удар, кидок воротаря, м'яч у сітці чи відбитий; решта — двома рядами на середній лінії.
+     * Усі б'ють в одні ворота. out — 'goal' | 'saved' | 'post' | 'wide'. У кадрі who — хто б'є (підпис над гравцем).
+     */
+    const PEN = { N: 14, HIT: 2.77, FLY: 0.55 }; // кадрів, секунда удару, скільки летить м'яч
     function penFrames(x, gk, out) {
-      const all = [...live(H), ...live(A)];
-      const rest = all.filter((y) => y !== x && y !== gk);
-      rest.forEach((y, i) => { const a = (i / rest.length) * Math.PI * 2; y.px = L / 2 + Math.cos(a) * 7; y.py = WD / 2 + Math.sin(a) * 7; });
-      const spotX = L - 11, ty = out === 'wide' ? (R.chance(0.5) ? WD / 2 - 5.5 : WD / 2 + 5.5) : out === 'post' ? WD / 2 - G : WD / 2 + (R.next() - 0.5) * 6;
-      const gkTo = out === 'saved' ? ty : WD / 2 + (R.chance(0.5) ? -3 : 3);
-      frames = [];
-      for (let i = 0; i < 16; i++) {
-        const k = i / 15;
-        x.px = spotX - 4 + Math.min(1, k * 2.5) * 3.5; x.py = WD / 2;
-        if (gk) { gk.px = L - 0.6; gk.py = WD / 2 + (k > 0.45 ? (gkTo - WD / 2) * Math.min(1, (k - 0.45) * 3) : 0); }
-        const bk = Math.max(0, (k - 0.45) / 0.55);
-        ball.hold = null; ball.x = spotX + (L - 0.2 - spotX) * Math.min(1, bk * 1.3); ball.y = WD / 2 + (ty - WD / 2) * Math.min(1, bk * 1.3);
-        if (out === 'saved' && bk > 0.75) { ball.x = L - 3; ball.y = gkTo + 2; }
-        vis.q = []; vis.x = ball.x; vis.y = ball.y; vis.z = bk > 0 && bk < 0.77 ? 0.2 + 1.4 * Math.min(1, bk * 1.3) * (out === 'wide' ? 1.6 : 1) : 0;
+      const sx = L - 11, sy = WD / 2, side = R.chance(0.5) ? -1 : 1, row = [0, 0];
+      for (const t of sides) for (const y of live(t)) if (y !== x && y !== gk) { y.px = L / 2; y.py = sy + (t.k ? 1 : -1) * (3 + row[t.k]++ * 2.9); }
+      const tz = out === 'post' ? 0.5 + R.next() * 1.4 : out === 'wide' ? 0.8 + R.next() * 2.4 : 0.25 + R.next() * 1.6;
+      const ty = sy + side * (out === 'wide' ? G + 0.6 + R.next() * 1.6 : out === 'post' ? G : out === 'saved' ? 1.3 + R.next() * 1.6 : 1.7 + R.next() * 1.6);
+      const read = out === 'saved' || R.chance(0.4); // воротар угадав кут?
+      const gy = sy + (read ? 1 : -1) * side * Math.max(0.4, Math.abs(ty - sy) - (out === 'saved' ? 0.7 : 1.4)), bounce = 3 + R.next() * 5;
+      /** Де м'яч через s секунд після удару: [уздовж, упоперек, висота]. */
+      const way = (s) => {
+        if (s <= 0) return [sx, sy, 0];
+        const end = out === 'saved' ? L - 0.9 : out === 'goal' ? L + 1.3 : L, k = s / PEN.FLY;
+        if (k <= 1) return [sx + (end - sx) * k, sy + (ty - sy) * k, tz * k + 0.9 * k * (1 - k)];
+        const q = Math.min(1, (s - PEN.FLY) / 0.7), drop = tz * (1 - q * q);
+        if (out === 'goal') return [end + 0.4 * q, ty, drop];
+        if (out === 'wide') return [end + 5 * q, ty + side * 1.6 * q, drop];
+        return [end - bounce * q, ty + side * (out === 'saved' ? 3 : -2) * q, drop + 1.6 * q * (1 - q)]; // відбив воротар або стійка
+      };
+      const pc = (p) => [Math.round(p[0] / L * 1000) / 10, Math.round(p[1] / WD * 1000) / 10, Math.round(p[2] * 10) / 10];
+      frames = []; vis.q = []; visHist.length = 0; ball.hold = null;
+      for (let i = 0; i < PEN.N; i++) {
+        const at = i * DT, s = at - PEN.HIT, run = clamp((at - 1.3) / (PEN.HIT - 1.3), 0, 1), w = way(s);
+        x.px = sx - 3.6 + 3.2 * run; x.py = sy - 1.1 * (1 - run);
+        if (s > 1.2 && out === 'goal') { x.px -= (s - 1.2) * 2.4; x.py += side * (s - 1.2) * 1.5; } // забив — біжить до своїх
+        if (gk) { gk.px = L - 0.5; gk.py = s < 0.2 ? sy + (i % 2 ? 0.35 : -0.35) * (i < 5 ? 1 : 0) : gy; }
+        [vis.x, vis.y, vis.z] = w; ball.x = w[0]; ball.y = w[1];
         acts = [];
-        if (i === 7) act2(x, 'kick', 0, 1);
-        if (i === 8 && gk) act2(gk, 'dive', (gkTo - WD / 2) * (gk.px > L / 2 ? -1 : 1), 0.7);
-        frames.push(snap());
+        if (i === 6) act2(x, 'kick', 0, 1);
+        if (i === 7 && gk) act2(gk, 'dive', sy - gy, tz);
+        if (i === 9 && out === 'goal') act2(x, 'celebrate', 0, 1);
+        const f = snap();
+        f.who = x.p.id;
+        if (s > 0) { f.bs = []; for (let j = 1; j <= 4; j++) f.bs.push(...pc(way(s - DT + (DT * j) / 5))); }
+        frames.push(f);
       }
     }
     return {
       minute, penFrames,
+      get penAt() { return PEN.HIT + PEN.FLY; }, // секунда кадрів серії, коли все вирішилося
       get frames() { return frames; },
       replays,
       get clock() { return clock; },

@@ -375,7 +375,7 @@
       return false;
     }
     /** Гол команди k: трибуни стрибають, сітка здригається. */
-    function celebrate(k) { crowd.cheer = { k, t0: performance.now() }; const n = nets.find((x) => x.end === (k === 0 ? 1 : -1)); if (n) n.shake = 1; }
+    function celebrate(k, end = k === 0 ? 1 : -1) { crowd.cheer = { k, t0: performance.now() }; const n = nets.find((x) => x.end === end); if (n) n.shake = 1; }
     function setCamera(mode) { camMode = mode; if (hero) endHero(); cut = true; }
     function setReplayCamera(mode) { replayCam = mode; }
     /** Повтор: view — { angle, end } або null, коли скінчився. */
@@ -385,7 +385,7 @@
      * Кадри рушія: f — поточний, nf — наступний, frac — де ми між ними (0–1), msPerFrame — мілісекунд показу на кадр.
      * Між викликами позиції рівно інтерполюються в кожному кадрі екрана; дії (удар, стрибок) — на початку відрізка.
      */
-    let F0 = null, F1 = null, fr0 = 0, frT = 0, spf = 0, idx1 = new Map(), seenActs = new WeakSet(), lastShow = 0;
+    let F0 = null, F1 = null, named = null, fr0 = 0, frT = 0, spf = 0, idx1 = new Map(), seenActs = new WeakSet(), lastShow = 0;
     function show(f, nf, frac = 0, msPerFrame = 0) {
       if (!f) return;
       lastShow = state.now = performance.now();
@@ -393,6 +393,7 @@
       if (nf !== F1) { idx1 = new Map(); for (let i = 0; i < nf.pos.length; i += 4) idx1.set(nf.pos[i], i); }
       F0 = f; F1 = nf; fr0 = clamp(frac, 0, 1); frT = lastShow; spf = msPerFrame;
       state.rate = msPerFrame > 0 ? 500 / msPerFrame : 1;
+      named = nf.who ?? null;
       const seen = new Set();
       for (let i = 0; i < f.pos.length; i += 4) { const id = f.pos[i], P = players.get(id) || makePlayer(id); P.g.visible = true; P.i0 = i; seen.add(id); }
       for (const [id, P] of players) if (!seen.has(id)) P.g.visible = false;
@@ -514,7 +515,7 @@
       for (const [id, P] of players) {
         if (!P.g.visible || P.x == null) continue;
         body.animate(P, dt, k);
-        tag(P, id, !hero && (id === B.holder || (id === B.last && now - B.lastAt < 1800)));
+        tag(P, id, !hero && (id === B.holder || id === named || (id === B.last && now - B.lastAt < 1800)));
       }
       // судді: головний — по діагоналі від м'яча, бокові — уздовж своїх половин бровки; тренери ходять біля лави
       ref.tx = clamp(B.x - 7, -L / 2 + 6, L / 2 - 6); ref.tz = clamp(B.z * 0.55 + 9, -WD / 2 + 3, WD / 2 - 3);

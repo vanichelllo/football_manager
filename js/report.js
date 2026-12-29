@@ -23,7 +23,7 @@
     const goals = m.events.filter((e) => e.type === 'goal' && typeof e.min === 'number');
     const reds = m.events.filter((e) => e.type === 'red' && typeof e.min === 'number');
     const so = m.shootout;
-    const W = diff > 0 ? 0 : diff < 0 ? 1 : so ? so.winner : null, L = W == null ? null : 1 - W;
+    const W = so ? so.winner : diff > 0 ? 0 : diff < 0 ? 1 : null, L = W == null ? null : 1 - W; // у парі з двох матчів серію міг виграти й той, хто програв цей матч
     // хто вів у рахунку: чи був камбек
     let trailed = false, lead = [0, 0];
     for (const e of goals) { lead = e.score; if (W != null && lead[W] < lead[L]) trailed = true; }

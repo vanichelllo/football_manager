@@ -2401,10 +2401,12 @@
     return def;
   })();
   const saveBc = () => { try { localStorage.setItem(BC_KEY, JSON.stringify(bc)); } catch (_) { /* приватне вікно */ } };
+  /** Хвилина події: «45+2′»; у серії пенальті — просто «Пен.». */
+  const minText = (e) => (String(e.min).startsWith('Пен') ? 'Пен.' : e.min + '′');
   /** Чи є подія моментом для рівня показу. */
   function isHighlight(e, lvl) {
     if (lvl === 'all') return true;
-    const big = e.type === 'goal' || e.type === 'red' || e.type === 'penalty' || (e.hl && (e.hl.out === 'goal' || e.hl.out === 'post' || e.hl.out === 'pen' || e.hl.xg >= 0.2));
+    const big = e.type === 'goal' || e.type === 'red' || e.type === 'penalty' || !!e.so || (e.hl && (e.hl.out === 'goal' || e.hl.out === 'post' || e.hl.out === 'pen' || e.hl.xg >= 0.2));
     if (lvl === 'key') return big;
     const ext = big || !!e.hl || e.type === 'chance' || e.type === 'miss' || e.type === 'yellow' || e.type === 'injury';
     if (lvl === 'ext') return ext;
@@ -2412,7 +2414,7 @@
   }
   /** Відрізки хвилини (індекси кадрів), які показуються як моменти: передісторія атаки + удар. */
   function hlWindows(events, n, dt, lvl) {
-    if (lvl === 'all') return [[0, n]];
+    if (lvl === 'all' || events.some((e) => e.so)) return [[0, n]]; // удар серії пенальті — увесь
     const pre = lvl === 'key' ? 10 : lvl === 'ext' ? 12 : 16, post = lvl === 'full' ? 5 : 4;
     const w = [];
     for (const e of events) {
@@ -2695,7 +2697,7 @@
         { k: 'bl', label: 'Блок/сейв', v: (r) => (r.role === 'GK' ? r.st.saves : r.st.blocks), cell: (r) => (r.role === 'GK' ? r.st.saves : r.st.blocks || ''), num: true },
       ],
     });
-    const keyPanel = el('div.panel', [el('h3', 'Ключові моменти'), keyEv.length ? el('ol.feed.compact', keyEv.map((e) => el('li.ev-' + e.type, [el('b', e.min + '′ '), e.text]))) : el('p.muted', 'Без яскравих моментів.'),
+    const keyPanel = el('div.panel', [el('h3', 'Ключові моменти'), keyEv.length ? el('ol.feed.compact', keyEv.map((e) => el('li.ev-' + e.type, [el('b', minText(e) + ' '), e.text]))) : el('p.muted', 'Без яскравих моментів.'),
       el('dl.facts', [el('dt', 'Передачі (точність)'), el('dd', `${m.stats[0].passes} (${m.stats[0].passPct}%) — ${m.stats[1].passes} (${m.stats[1].passPct}%)`),
         el('dt', 'Відбори'), el('dd', `${m.stats[0].tackles} — ${m.stats[1].tackles}`)])]);
     // аналітика — згорнута: головне (моменти й оцінки) видно одразу, графіки — для тих, хто хоче розібрати матч
@@ -2816,7 +2818,7 @@
     function drawSplit() { splitEl.replaceChildren(...[[false, 'Повний'], [true, 'Поділений']].map(([v, l]) => el('button', { type: 'button', 'aria-pressed': String(!!bc.split === v), onclick: () => { bc.split = v; saveBc(); drawLayout(); drawSplit(); } }, l))); }
     const inkOn = (hex) => (FM.kits.lum(hex) > 0.6 ? '#111' : '#fff'); // колір тексту на кольорі форми
     const teamBar = (k) => { const c = k === 0 ? hs.club : as.club, b = el('div.bc-teambar' + (k ? '.away' : ''), [badge(c), el('b', clubName(c))]); b.style.setProperty('--tc', kit[k][0]); b.style.setProperty('--tt', inkOn(kit[k][0])); return b; };
-    let curScore = [0, 0];
+    let curScore = [0, 0], curSo = null; // рахунок гри й серії пенальті
     // бічна панель (поділений екран)
     const bodyEl = el('div.bc-body'), sideEl = el('aside.bc-side'), sideStats = el('div'), statsBox2 = el('div'), playersBox = el('div.grid'), analysisBox = el('div.panel');
     function drawLayout() { bodyEl.classList.toggle('split', !!bc.split); bodyEl.classList.toggle('side-left', bc.side === 'left'); sideEl.hidden = !bc.split; drawSide(); }
@@ -2884,7 +2886,7 @@
       return el('table.bc-table', [el('thead', el('tr', [el('th', 'Поз.'), el('th', 'Гравець'), el('th.num', 'Свіжість')])),
         el('tbody', t.onPitch.filter((x) => !x.out).map((x) => el('tr', [el('td', ROLE_SHORT(x.slot)), el('td', [shortName(x.p), x.yellow ? el('span.bc-yc', { title: 'Жовта картка' }) : null]), el('td.num', condCell(x))])))]);
     }
-    function sideFeed() { return el('ol.bc-sfeed', M.events.slice(0, shown).filter((e) => e.text && e.type !== 'info').slice(-14).reverse().map((e) => el('li', [el('b', e.min + '′ '), e.text]))); }
+    function sideFeed() { return el('ol.bc-sfeed', M.events.slice(0, shown).filter((e) => e.text && e.type !== 'info').slice(-14).reverse().map((e) => el('li', [el('b', minText(e) + ' '), e.text]))); }
     function drawPlayers() {
       if (tab !== 'stats') return;
       playersBox.replaceChildren(...[0, 1].map((k) => el('div.panel', [el('h3', clubName(k === 0 ? hs.club : as.club)), el('table.bc-table', [el('thead', el('tr', [el('th', 'Поз.'), el('th', 'Гравець'), el('th.num', 'Свіжість')])),
@@ -2924,7 +2926,7 @@
       const st = M.liveStats();
       possEl.replaceChildren(el('span.muted', 'Володіння'), el('div.bc-poss-bar', [el('i', { style: { width: st[0].poss + '%', background: kit[0][0] } }), el('i', { style: { width: st[1].poss + '%', background: kit[1][0] } })]), el('b', `${st[0].poss}% : ${st[1].poss}%`));
       const last = [...seen].reverse().find((e) => e.text && e.type !== 'info');
-      commEl.textContent = last ? `${last.min}′  ${last.text}` : 'Команди виходять на поле.';
+      commEl.textContent = last ? `${minText(last)}  ${last.text}` : 'Команди виходять на поле.';
       commEl.style.borderLeftColor = last && last.team != null ? kit[last.team][0] : 'transparent';
     }
     // між моментами: коротка інформація про матч поверх поля
@@ -3060,7 +3062,7 @@
       ov3.score.replaceChildren(teamTag(0), el('b', scoreEl.textContent), teamTag(1), el('span.v3o-clock', clock.textContent));
       const seen = M.events.slice(0, shown);
       const last = [...seen].reverse().find((e) => e.text && e.type !== 'info');
-      put(ov3.tick, last ? el('span', `${last.min}′  ${last.text}`) : null);
+      put(ov3.tick, last ? el('span', `${minText(last)}  ${last.text}`) : null);
       ov3.tick.hidden = !last;
       const span = seen.some((e) => typeof e.min === 'number' && e.min > 95) ? 122 : 95;
       const now = typeof M.minuteNum === 'number' ? M.minuteNum : 0;
@@ -3132,7 +3134,7 @@
           dotEls.set(id, d); dots.append(d);
         }
         d.style.left = f.pos[i + 1] + '%'; d.style.top = f.pos[i + 2] + '%';
-        d.classList.toggle('has-ball', id === f.h); d.classList.toggle('low', f.pos[i + 2] > 82);
+        d.classList.toggle('has-ball', id === f.h || id === f.who); d.classList.toggle('low', f.pos[i + 2] > 82);
         seen.add(id);
       }
       for (const [id, d] of dotEls) if (!seen.has(id)) { d.remove(); dotEls.delete(id); }
@@ -3315,10 +3317,11 @@
         shown++;
         const team = e.team == null ? null : e.team === 0 ? hs.club : as.club;
         const big = e.hl && e.hl.xg >= 0.25 && e.type !== 'goal';
-        feed.prepend(el('li.ev.ev-' + e.type + (myK != null && e.team === myK ? '.ours' : '') + (e.type === 'goal' ? '.flash' : '') + (big ? '.big' : ''), [el('span.min', e.min + '′'), team ? badge(team) : el('span.dot'), el('span', big ? [FM.icon('bolt'), ' ' + e.text] : e.text)]));
+        feed.prepend(el('li.ev.ev-' + e.type + (myK != null && e.team === myK ? '.ours' : '') + (e.type === 'goal' ? '.flash' : '') + (big ? '.big' : ''), [el('span.min', minText(e)), team ? badge(team) : el('span.dot'), el('span', big ? [FM.icon('bolt'), ' ' + e.text] : e.text)]));
         if (shouldHl(e) && !finished) { highlight(e); if (!SIMV) hold = Math.max(hold, e.hl.out === 'goal' ? 3800 : 2600); moveBall.last = e; }
         if (SIMV && e.type === 'goal' && !finished) goalShow(e);
-        scoreEl.textContent = e.score.join(':') + (e.so ? ` (пен. ${e.so.join(':')})` : '');
+        if (e.so) curSo = e.so;
+        scoreEl.textContent = e.score.join(':') + (curSo ? ` (пен. ${curSo.join(':')})` : ''); // рахунок серії лишається й після свистка
         if (e.type === 'goal' || String(e.score) !== String(curScore)) { curScore = e.score.slice(); if (sideCur === 'table') drawSide(); drawProj(); }
         // звук і анімація
         if (e.type === 'var' && !finished) { const ours = myK != null && e.team === myK; dramaFlash(`VAR: гол скасовано${e.hl && e.hl.why ? ' — ' + e.hl.why : ''}`, 'var'); if (ours || myK == null) FM.sound.groan(); else FM.sound.goal(true); vibe(ours ? 300 : [60, 40, 60]); }
@@ -3330,7 +3333,11 @@
           else if (d === 0) dramaFlash(ours ? `⏱ ВІДІГРАЛИСЯ НАОСТАННІЙ! ${e.min}′` : `⏱ Нічию вирвано на ${e.min}′`, ours ? 'late' : 'late bad', 4200);
         }
         if (e.type === 'goal') { hold = SIMV ? 0 : 2200; FM.sound.goal(myK == null || e.team === myK); if (!finished) vibe(myK == null || e.team === myK ? [90, 50, 90, 50, 160] : 250); scoreEl.classList.remove('pulse'); void scoreEl.offsetWidth; scoreEl.classList.add('pulse'); }
-        else if (e.type === 'chance' || e.type === 'miss') FM.sound.chance();
+        else if (e.so) { // серія пенальті: трибуни радіють забитому своєму й невдачі суперника
+          const glad = myK == null ? e.type === 'pengoal' : (e.team === myK) === (e.type === 'pengoal');
+          if (glad) FM.sound.goal(true); else FM.sound.groan();
+          if (v3 && mode3 && !finished) v3.celebrate(e.type === 'pengoal' ? e.team : 1 - e.team, e.type === 'pengoal' ? 1 : 0); // усі б'ють у праві ворота
+        } else if (e.type === 'chance' || e.type === 'miss') FM.sound.chance();
         else if (e.type === 'kickoff') { FM.sound.whistle(1); FM.sound.ambient(true); }
         else if (e.type === 'half' && String(e.min).startsWith('45')) FM.sound.whistle(2);
         else if (e.type === 'full') { FM.sound.whistle(3); FM.sound.ambient(false); }
@@ -3527,7 +3534,7 @@
           if (inHl0 && skipping) { skipping = false; drawSpeed(); }
           const btw = skipping ? 0 : bc.between;
           if (n0 && !inHl0 && btw === 0) { const nx = wins.find(([a]) => a > fi0); acc = nx ? nx[0] / n0 : 1; }
-          else acc += TICK / (inHl0 || !n0 ? during : btw);
+          else acc += TICK / ((inHl0 || !n0 ? during : btw) * (n0 ? n0 * M.sim.DT / 60 : 1)); // удар серії пенальті — кілька секунд, а не хвилина
           let guard = 0;
           while (acc >= 1 || !frames.length) {
             flush(); // решта подій показаної хвилини
@@ -3552,7 +3559,7 @@
           const posF = Math.max(0, Math.min(frames.length - 1, acc * frames.length));
           fIdx = Math.floor(posF);
           betweenNow = bc.hl !== 'all' && !hero && !wins.some(([a, b]) => fIdx >= a && fIdx < b);
-          const spfNow = (betweenNow ? (skipping ? 0 : bc.between) : during) / Math.max(1, frames.length);
+          const spfNow = (betweenNow ? (skipping ? 0 : bc.between) : during) * M.sim.DT / 60;
           if (!replaying) drawFrame(frames[fIdx], frames[fIdx + 1], posF - fIdx, spfNow);
           previewHl();
           flush(fIdx * M.sim.DT);

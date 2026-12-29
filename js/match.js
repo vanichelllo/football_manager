@@ -1148,7 +1148,7 @@
         : miss === 'saved' ? RC.pick([`Б’є ${name(x.p)}… ${gkN} ТЯГНЕ! ${tally}.`, `${gkN} вгадує кут і відбиває удар ${G(x.p) || name(x.p)}! ${tally}.`])
         : miss === 'wide' ? `${name(x.p)} б’є повз ворота! ${tally}.` : `${name(x.p)} — у стійку! ${tally}.`;
       evSec = 59;
-      events.push({ min: 'Пен.', type: goal ? 'pengoal' : 'penmiss', team: k, text, score: [H.stats.goals, A.stats.goals], so: so.k.slice(), sec: 59 });
+      events.push({ min: 'Пен.', type: goal ? 'pengoal' : 'penmiss', team: k, text, score: [H.stats.goals, A.stats.goals], so: so.k.slice(), sec: sim ? sim.penAt : 59 });
       if (sim && sim.penFrames) sim.penFrames(x, gk, goal ? 'goal' : miss);
       // вирішено? перші п'ять ударів — якщо хтось уже не наздожене; далі — до першого промаху
       const r0 = Math.max(0, 5 - so.n[0]), r1 = Math.max(0, 5 - so.n[1]);
