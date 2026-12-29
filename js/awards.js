@@ -6,6 +6,7 @@
   const MONTHS = ['січня', 'лютого', 'березня', 'квітня', 'травня', 'червня', 'липня', 'серпня', 'вересня', 'жовтня', 'листопада', 'грудня'];
   const MONTH_NOM = ['Січень', 'Лютий', 'Березень', 'Квітень', 'Травень', 'Червень', 'Липень', 'Серпень', 'Вересень', 'Жовтень', 'Листопад', 'Грудень'];
   const LINES = [['GK', 1], ['def', 4], ['mid', 3], ['att', 3]];
+  const pts = (n) => FM.count(n, 'point');
   const lineOf = (p) => (p.roles[0] === 'GK' ? 'GK' : FM.ROLE_LINE[p.roles[0]]);
 
   function aw(state) {
@@ -78,9 +79,10 @@
       out.push(`Гравець місяця (${MONTH_NOM[mi].toLowerCase()}), ${W.league(league).name}: ${name(best.p)} (${bc ? bc.name : 'тепер без клубу'}) — ${best.x[2]} гол., середня оцінка ${(best.x[1] / best.x[0] / 10).toFixed(1).replace('.', ',')}.${best.p.club === state.clubId ? ' Ваш гравець!' : ''}`);
     }
     if (coach) {
-      push(a, { t: 'cotm', s: S.year, m: m.key, league, club: coach, me: coach === state.clubId, txt: `${m.pts[coach]} очок` });
-      if (coach === state.clubId) { a.cotm = (a.cotm || 0) + 1; if (state.board) state.board.rep = Math.min(100, state.board.rep + 1); }
-      out.push(coach === state.clubId ? `Ви — тренер місяця (${MONTH_NOM[mi].toLowerCase()})! ${m.pts[coach]} очок. Репутація зросла.` : `Тренер місяця: ${W.club(coach).name} (${m.pts[coach]} очок).`);
+      push(a, { t: 'cotm', s: S.year, m: m.key, league, club: coach, me: coach === state.clubId, txt: pts(m.pts[coach]) });
+      let up = 0;
+      if (coach === state.clubId) { a.cotm = (a.cotm || 0) + 1; up = FM.board ? FM.board.addRep(state, 1) : 0; }
+      out.push(coach === state.clubId ? `Ви — тренер місяця (${MONTH_NOM[mi].toLowerCase()})! ${pts(m.pts[coach])}.${up > 0 ? ' Репутація зросла.' : ''}` : `Тренер місяця: ${W.club(coach).name} (${pts(m.pts[coach])}).`);
     }
     return out;
   }
@@ -102,7 +104,7 @@
       const c = (a.career[p.id] = a.career[p.id] || { apps: 0, goals: 0, ast: 0, seasons: 0, trophies: 0, club: state.clubId, from: S.year });
       if (st) { c.apps += st[0]; c.goals += st[1]; c.ast += st[2]; }
       c.seasons++; c.trophies += trophies || 0; c.to = S.year;
-      const why = c.apps >= 150 ? `${c.apps} матчів` : c.goals >= 60 ? `${c.goals} голів` : c.seasons >= 5 && c.trophies >= 2 ? `${c.trophies} трофеї за ${c.seasons} сезонів` : r.mvp === p.id ? `найкращий гравець сезону ${S.year}/${String(S.year + 1).slice(2)}` : null;
+      const why = c.apps >= 150 ? `${FM.count(c.apps, 'match')}` : c.goals >= 60 ? `${FM.count(c.goals, 'goal')}` : c.seasons >= 5 && c.trophies >= 2 ? `${FM.count(c.trophies, 'trophy')} за ${FM.count(c.seasons, 'season')}` : r.mvp === p.id ? `найкращий гравець сезону ${S.year}/${String(S.year + 1).slice(2)}` : null;
       if (why && !a.hof.some((h) => h.pid === p.id)) {
         a.hof.push({ pid: p.id, name: p.name, club: state.clubId, why, y: S.year });
         news.push(`${p.name} увійшов до Зали слави клубу: ${why}.`);
@@ -110,7 +112,7 @@
     }
     // рекорд бомбардира сезону
     const top = W.squad(state.clubId).map((p) => [p, (S.ps[p.id] || [0, 0])[1]]).sort((x, y) => y[1] - x[1])[0];
-    if (top && top[1]) news.push(...record(state, 'scorer', top[1], { pid: top[0].id, name: top[0].name }, (v, o) => v > o.v, `Рекорд клубу: найкращий бомбардир за сезон — ${top[0].name}, ${top[1]} голів`));
+    if (top && top[1]) news.push(...record(state, 'scorer', top[1], { pid: top[0].id, name: top[0].name }, (v, o) => v > o.v, `Рекорд клубу: найкращий бомбардир за сезон — ${top[0].name}, ${FM.count(top[1], 'goal')}`));
     return { rec, news };
   }
 
@@ -136,8 +138,8 @@
     if (gf > ga) news.push(...record(state, 'bigWin', gf - ga, { score: [gf, ga], opp, comp }, (v, o) => v > o.v || (v === o.v && gf > o.score[0]), `Рекорд клубу: найбільша перемога — ${gf}:${ga} з ${opp}`));
     if (ga > gf) record(state, 'bigLoss', ga - gf, { score: [gf, ga], opp, comp }, (v, o) => v > o.v, '');
     news.push(...record(state, 'goals', gf + ga, { score: [gf, ga], opp, comp }, (v, o) => v > o.v, `Рекорд клубу: найрезультативніший матч — ${gf}:${ga} з ${opp}`).filter(() => gf + ga >= 6));
-    if (st.win >= 5) news.push(...record(state, 'winRun', st.win, {}, (v, o) => v > o.v, `Рекорд клубу: ${st.win} перемог поспіль`));
-    if (st.unb >= 8) news.push(...record(state, 'unbeaten', st.unb, {}, (v, o) => v > o.v, `Рекорд клубу: ${st.unb} матчів без поразок`));
+    if (st.win >= 5) news.push(...record(state, 'winRun', st.win, {}, (v, o) => v > o.v, `Рекорд клубу: ${FM.count(st.win, 'win')} поспіль`));
+    if (st.unb >= 8) news.push(...record(state, 'unbeaten', st.unb, {}, (v, o) => v > o.v, `Рекорд клубу: ${FM.count(st.unb, 'match')} без поразок`));
     return news;
   }
   /** Відвідуваність домашнього матчу (з js/club2 — гроші): рекорд стадіону. */

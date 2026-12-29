@@ -5,6 +5,23 @@
   const FM = (root.FM = root.FM || {});
   const r2 = (x) => Math.round(x * 100) / 100;
   const r4 = (x) => Math.round(x * 10000) / 10000; // малі клуби: тижневі суми — тисячі євро
+  const clamp = (v, a = 0, b = 100) => Math.max(a, Math.min(b, v));
+
+  // ---------------- Репутація тренера ----------------
+  // Шкала відповідає рівню клубів: клуб рівня L довірять тренерові з репутацією близько L − 60.
+  // Чим гучніший успіх, тим вище над своїм клубом він піднімає: small — преса, місії, «тренер місяця»;
+  // season — виконана ціль сезону; big — трофеї. Середняком сотню репутації не набрати.
+  const REP_ROOM = { small: 8, season: 20, big: 45 };
+  const merit = (b) => clamp((b.lvl ?? 100) - 60, 10, 100);
+  /** Змінити репутацію. Повертає, наскільки вона справді змінилася. */
+  function addRep(state, d, kind = 'small') {
+    const b = state.board;
+    if (!b) return 0;
+    const was = b.rep || 0;
+    if (d > 0) d *= clamp((merit(b) + REP_ROOM[kind] - was) / 15, kind === 'big' ? 0.15 : 0, 1);
+    b.rep = Math.round(clamp(was + d) * 10) / 10;
+    return Math.round((b.rep - was) * 10) / 10;
+  }
 
   /** Базовий тижневий дохід клубу (млн €): зарплати на старті × 1,12 — клуб трохи в плюсі, якщо не роздувати витрати. */
   function initClubs(W) {
@@ -51,6 +68,7 @@
     const b = (state.board = state.board || { conf: 60, rep: null, seasons: 0 });
     if (b.rep == null) b.rep = Math.round(Math.min(80, Math.max(20, (W.clubLevel(state.clubId) - 60))));
     b.target = target(W, state.clubId);
+    b.lvl = Math.round(W.clubLevel(state.clubId)); // рівень клубу — міра для репутації
     b.fin = { tv: 0, tickets: 0, prize: 0, wages: 0, transfers: 0 };
     b.balance0 = W.club(state.clubId).balance;
     b.fired = false;
@@ -92,23 +110,33 @@
       const p = W.player(pid);
       if (p && p.goalBonus && p.club) W.club(p.club).balance = r2(W.club(p.club).balance - p.goalBonus / 1000);
     }
-    // довіра
-    const mineAll = fx.filter((f) => (f.h === state.clubId || f.a === state.clubId) && f.s); // два тури за тиждень — обидва рахуються
-    const mine = mineAll[0];
-    for (const mine of mineAll) {
-      const [g1, g2] = mine.h === state.clubId ? mine.s : [mine.s[1], mine.s[0]];
-      const opp = mine.h === state.clubId ? mine.a : mine.h;
-      const diff = W.clubLevel(opp) - W.clubLevel(state.clubId); // > 0 — суперник сильніший
-      const res = g1 > g2 ? 2.2 + Math.max(0, diff) * 0.05 : g1 === g2 ? 0.3 + diff * 0.04 : Math.min(-0.8, -2.2 + Math.max(0, diff) * 0.06); // поразка коштує завжди
-      b.conf += res;
-    }
-    const { pos } = position(W, S, state.clubId);
-    if (S.week >= FM.cal.at(S, 6) && mine) b.conf += Math.max(-2.5, Math.min(1.2, (b.target.pos - pos) * (pos > b.target.pos ? 0.5 : 0.25))); // нижче цілі — важить більше
-    if (W.club(state.clubId).balance < 0) b.conf -= 1;
-    b.conf = Math.max(0, Math.min(100, Math.round(b.conf * 10) / 10));
+    if (b.lvl == null) b.lvl = Math.round(W.clubLevel(state.clubId)); // старе збереження
+    trustWeek(W, S, b, state.clubId, fx);
+    if (W.club(state.clubId).balance < 0) b.conf = Math.max(0, b.conf - 1);
     // довгий контракт — правління терплячіше
-    if (S.week >= FM.cal.at(S, 10) && b.conf < (b.contract && b.contract > S.year + 1 ? 10 : 15) && !b.fired) { b.fired = true; return { fired: true, reason: 'Правління втратило довіру через погані результати.' }; }
+    if (S.week >= FM.cal.at(S, 10) && b.conf < (b.contract && b.contract > S.year + 1 ? 10 : 15) && !b.fired) { b.fired = true; addRep(state, -5); return { fired: true, reason: 'Правління втратило довіру через погані результати.' }; }
     return { fired: false };
+  }
+
+  /** До чого тяжіє довіра, якщо команда йде на цьому місці: на рівні цілі — близько 60, у зоні вильоту — зовсім мало. */
+  function trustAt(league, T, pos, n) {
+    const Z = FM.season.ZONES[league] || {};
+    const v = pos > T ? 58 - (pos - T) * 9 : 60 + (T - pos) * 4;
+    return clamp(!Z.promo && pos > n - (Z.rel || 0) ? Math.min(v, 20) : v, 5, 95);
+  }
+  /** Тиждень довіри: кожен матч важить, а таблиця щотижня повертає довіру до справжнього стану справ. */
+  function trustWeek(W, S, b, clubId, fx) {
+    const mine = fx.filter((f) => (f.h === clubId || f.a === clubId) && f.s); // два тури за тиждень — обидва рахуються
+    for (const m of mine) {
+      const [g1, g2] = m.h === clubId ? m.s : [m.s[1], m.s[0]];
+      const diff = W.clubLevel(m.h === clubId ? m.a : m.h) - W.clubLevel(clubId); // > 0 — суперник сильніший
+      b.conf += g1 > g2 ? 2.2 + Math.max(0, diff) * 0.05 : g1 === g2 ? 0.3 + diff * 0.04 : Math.min(-0.8, -2.2 + Math.max(0, diff) * 0.06); // поразка коштує завжди
+    }
+    if (mine.length && S.week >= FM.cal.at(S, 6)) {
+      const { pos, n } = position(W, S, clubId);
+      b.conf += (trustAt(W.club(clubId).league, b.target.pos, pos, n) - b.conf) * 0.08;
+    }
+    b.conf = Math.round(clamp(b.conf) * 10) / 10;
   }
 
   /** Кінець сезону: призові, оцінка правління, репутація. Повертає { fired, verdict, prize }. */
@@ -124,19 +152,38 @@
         if (c.id === state.clubId) b.fin.prize = r4((b.fin.prize || 0) + prize); // додати до кубкових і єврокубкових, а не затерти
       });
     }
-    const { pos } = position(W, S, state.clubId);
-    const T = b.target.pos;
+    return judge(W, state);
+  }
+
+  /** Оцінка сезону: ціль, довіра, репутація. Повертає { fired, verdict, prize, pos }. */
+  function judge(W, state) {
+    const b = state.board, T = b.target.pos;
+    const { pos } = position(W, state.season, state.clubId);
     let verdict, fired = false;
-    if (pos <= T - 2 || (pos === 1 && T === 1)) { verdict = 'Блискуче: ціль перевиконано.'; b.conf = Math.min(100, b.conf + 20); b.rep = Math.min(100, b.rep + 8); }
-    else if (pos <= T) { verdict = 'Ціль виконано.'; b.conf = Math.min(100, b.conf + 10); b.rep = Math.min(100, b.rep + 4); }
-    else if (pos <= T + 2) { verdict = 'Ціль не виконано, але правління дає ще шанс.'; b.conf = Math.max(0, b.conf - 15); b.rep = Math.max(0, b.rep - 2); }
-    else { verdict = 'Ціль провалено.'; b.conf -= 30; b.rep = Math.max(0, b.rep - 6); }
-    if (pos === 1) b.rep = Math.min(100, b.rep + 6);
-    if (b.conf < 20) { fired = true; verdict += ' Правління вирішило звільнити тренера.'; }
-    b.conf = Math.max(0, Math.min(100, b.conf));
+    if (pos <= T - 2 || (pos === 1 && T === 1)) { verdict = 'Блискуче: ціль перевиконано.'; b.conf += 15; addRep(state, 8, 'season'); }
+    else if (pos <= T) { verdict = 'Ціль виконано.'; b.conf += 8; addRep(state, 4, 'season'); }
+    else if (pos <= T + 2) { verdict = 'Ціль не виконано, але правління дає ще шанс.'; b.conf -= 15; addRep(state, -3); }
+    else { verdict = 'Ціль провалено.'; b.conf -= 30; addRep(state, -7); }
+    if (pos === 1) addRep(state, 6, 'big');
+    const top = merit(b) + REP_ROOM.season;
+    if (b.rep > top) b.rep = Math.round((b.rep - (b.rep - top) * 0.15) * 10) / 10; // стара слава блякне, якщо її не підтверджувати
+    if (b.conf < 20) { fired = true; verdict += ' Правління вирішило звільнити тренера.'; addRep(state, -5); }
+    b.conf = Math.round(clamp(b.conf) * 10) / 10;
     b.seasons++;
     b.last = { pos, target: T, verdict };
     return { fired, verdict, prize: b.fin.prize, pos };
+  }
+
+  /** Виліт: найгірше, що може статися з клубом. Доповнює вердикт сезону; довіру, якої не вистачило, — звільненням. */
+  function relegated(W, state, v) {
+    const b = state.board, patient = b.contract && b.contract > state.season.year + 1; // довгий контракт — правління терплячіше
+    b.conf = Math.max(0, Math.round((b.conf - 12) * 10) / 10);
+    addRep(state, -8);
+    v.verdict += ' Команда вилетіла до нижчого дивізіону — це удар по клубу.';
+    if (!v.fired && b.conf < (patient ? 12 : 20)) { v.fired = true; v.verdict += ' Правління вирішило звільнити тренера.'; addRep(state, -5); }
+    else if (!v.fired) v.verdict += ' Правління лишає вас, але чекає негайного повернення.';
+    b.last = { ...b.last, verdict: v.verdict, relegated: true };
+    return v;
   }
 
   /** Пропозиції роботи: клуби, рівень яких відповідає репутації тренера. */
@@ -163,6 +210,6 @@
     FM.market.news(state, `Ви очолили ${W.club(clubId).name}. Ціль правління: ${TARGETS[state.board.target.kind].label.toLowerCase()}.`);
   }
 
-  FM.board = { initClubs, initSeason, target, position, weekly, endSeason, jobOffers, takeJob, TARGETS };
+  FM.board = { initClubs, initSeason, target, position, weekly, trustWeek, trustAt, endSeason, judge, relegated, addRep, jobOffers, takeJob, TARGETS };
   if (typeof module !== 'undefined' && module.exports) module.exports = FM;
 })(typeof window !== 'undefined' ? window : globalThis);

@@ -213,7 +213,7 @@
       c.licence = c.course.lic; c.course = null;
       if (c.licence === 'Pro') c.proEarned = true;
       for (const k of ['tac', 'mot', 'youth']) c.attrs[k] = Math.min(20, c.attrs[k] + 1);
-      if (state.board) state.board.rep = Math.min(100, state.board.rep + 3);
+      FM.board.addRep(state, 3, 'season');
       news.push(`Ви отримали ліцензію ${c.licence}. Тактика, мотивація й робота з молоддю +1.`);
       news.push(...checkAch(W, state, {}));
     }

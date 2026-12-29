@@ -81,8 +81,8 @@
   function goalText(g) {
     if (!g) return '';
     if (g.kind === 'pos') return g.n === 1 ? 'стати чемпіоном' : `фініш у топ-${g.n} ліги`;
-    if (g.kind === 'wins') return `щонайменше ${g.n} перемог у лізі`;
-    if (g.kind === 'goals') return `щонайменше ${g.n} голів у лізі`;
+    if (g.kind === 'wins') return `щонайменше ${g.n} ${FM.plural(g.n, 'перемогу', 'перемоги', 'перемог')} у лізі`;
+    if (g.kind === 'goals') return `щонайменше ${FM.count(g.n, 'goal')} у лізі`;
     if (g.kind === 'youth') return `гравці до 21 року — ${g.n}+ матчів у лізі`;
     return `настрій фанатів ${g.n}+ наприкінці сезону`;
   }

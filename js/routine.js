@@ -119,18 +119,26 @@
     lowOffers: { label: 'Дешеві пропозиції', hint: 'Асистент відхиляє пропозиції за ваших гравців, нижчі за 85% ціни.', def: false },
   };
   const delegated = (state, k) => { const d = state.deleg || {}; return k in d ? !!d[k] : DELEGATE[k].def; };
-  /** Тижневі доручення: контракти молоді, дешеві пропозиції. Повертає новини. */
-  /** Продовжити контракти гравців основи, що спливають цього сезону. Повертає новини. */
-  function renewCore(W, state) {
-    const S = state.season, news = [];
-    const top = new Set(W.squad(state.clubId).filter((p) => !p.loan).sort((a, b) => b.ca - a.ca).slice(0, 16).map((p) => p.id));
-    for (const p of W.squad(state.clubId)) {
-      if (!top.has(p.id) || (W.age(p) ?? 25) > 32 || (p.contract || 9999) > S.year) continue;
+  /**
+   * Продовжити контракти гравців основи, що спливають цього сезону: спершу найсильніших, доки вистачає зарплатного фонду.
+   * away — тренер у відпустці: можна трохи вилізти за фонд, аби основа не пішла безкоштовно. Повертає новини.
+   */
+  function renewCore(W, state, away) {
+    const S = state.season, news = [], club = W.club(state.clubId);
+    const top = W.squad(state.clubId).filter((p) => !p.loan).sort((a, b) => b.ca - a.ca).slice(0, 16);
+    for (const p of top) {
+      if ((W.age(p) ?? 25) > 32 || (p.contract || 9999) > S.year + 1) continue; // contract — рік літа, коли спливає
       const demand = FM.market.renewDemand(W, p);
+      if (club.wageBudget && FM.market.wageBill(W, club.id) - (p.wage || 0) + demand > club.wageBudget * (away ? 1.2 : 1.05)) { // понад фонд — вирішує тренер
+        if (p.askedCore !== S.year) news.push(`Контракт ${p.name} спливає влітку, але ${demand} тис. €/тиж. не вміщаються в зарплатний фонд. Асистент чекає вашого рішення.`);
+        p.askedCore = S.year;
+        continue;
+      }
       if (FM.market.renew(W, state, p, demand, (W.age(p) ?? 25) <= 28 ? 3 : 2).ok) news.push(`Асистент продовжив контракт ${p.name} до ${p.contract} (${demand} тис. €/тиж.).`);
     }
     return news;
   }
+  /** Тижневі доручення: контракти основи й молоді, дешеві пропозиції. Повертає новини. */
   function delegateWeek(W, state) {
     const S = state.season, news = [];
     if (delegated(state, 'core')) news.push(...renewCore(W, state));

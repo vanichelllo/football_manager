@@ -169,7 +169,7 @@
       record(W, state, fx, m);
       if (coach && state.board) { // репутація тренера збірної
         const [g1, g2] = fx.home ? m.score : [m.score[1], m.score[0]];
-        state.board.rep = Math.max(0, Math.min(100, state.board.rep + (g1 > g2 ? 1 : g1 < g2 ? -1 : 0)));
+        FM.board.addRep(state, g1 > g2 ? 1 : g1 < g2 ? -1 : 0, 'season');
       }
       res.push({ fx, m });
     }

@@ -109,3 +109,38 @@ test('довіра: команда на останньому місці не н�
   assert.strictEqual(t[t.length - 1].id, me, 'останнє місце');
   assert.ok(state.board.fired || state.board.conf < 30, `довіра ${state.board.conf}`);
 });
+
+test('виліт коштує дорого: довіра падає, репутація теж, без запасу довіри — звільнення', () => {
+  for (const [conf, fired] of [[70, false], [40, true]]) {
+    const { W, state } = career('Coventry City');
+    const S = state.season, me = state.clubId;
+    for (const f of S.fixtures) f.s = f.h === me ? [0, 1] : f.a === me ? [1, 0] : [1, 1];
+    S.week = FM.season.weeks(S);
+    state.board.conf = conf; state.board.target.pos = 19; // промахнулися на одне місце
+    const rep = state.board.rep, v = FM.board.endSeason(W, state);
+    FM.board.relegated(W, state, v);
+    assert.strictEqual(!!v.fired, fired, `довіра ${conf} → ${state.board.conf}`);
+    assert.ok(state.board.conf <= conf - 25 && state.board.rep <= rep - 10);
+    assert.match(v.verdict, /вилетіла/);
+  }
+});
+
+test('довіра тяжіє до місця в таблиці: у зоні вильоту високою не буває', () => {
+  const { W, state } = career('Coventry City');
+  const lg = W.club(state.clubId).league, n = W.clubsOf(lg).length;
+  assert.ok(FM.board.trustAt(lg, 17, n, n) <= 20 && FM.board.trustAt(lg, 17, 17, n) === 60);
+  assert.ok(FM.board.trustAt(lg, 10, 5, n) > 75 && FM.board.trustAt(lg, 5, 10, n) < 20);
+});
+
+test('репутація: середняком до сотні не дійти, трофеї піднімають далі', () => {
+  const { W, state } = career('Karpaty Lviv');
+  const b = state.board, start = b.rep, merit = b.lvl - 60;
+  for (let i = 0; i < 300; i++) FM.board.addRep(state, 1); // місії, преса, «тренер місяця» — кілька сезонів
+  assert.ok(b.rep <= Math.max(start, merit + 8) + 0.1, `${start} → ${b.rep}`);
+  for (let i = 0; i < 10; i++) FM.board.addRep(state, 4, 'season');
+  assert.ok(b.rep <= merit + 20.1);
+  const before = b.rep;
+  for (let i = 0; i < 6; i++) FM.board.addRep(state, 6, 'big');
+  assert.ok(b.rep > before + 12, `після трофеїв ${before} → ${b.rep}`);
+  assert.ok(FM.board.addRep(state, -5) === -5);
+});

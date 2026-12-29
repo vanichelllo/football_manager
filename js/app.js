@@ -483,7 +483,7 @@
   function screenSquad() {
     const c = W.club(state.clubId);
     return [
-      el('header', [el('h1', 'Склад'), el('span.muted', `${W.club(c.id).players.length} гравців · клік по заголовку — сортування`)]),
+      el('header', [el('h1', 'Склад'), el('span.muted', `${FM.count(W.club(c.id).players.length, 'player')} · клік по заголовку — сортування`)]),
       squadTable(c.id),
     ];
   }
@@ -500,7 +500,8 @@
     const mineP = p.club === state.clubId && !p.retired;
     const TABS = [['profile', 'Профіль'], ['stats', 'Статистика'], ['deal', mineP ? 'Контракт' : 'Трансфер'], ...(mineP && !(p.loan && p.loan.to === state.clubId) ? [['talk', 'Розмова']] : [])];
     if (!TABS.some(([k]) => k === playerTab)) playerTab = 'profile';
-    const sec = (k, ...kids) => (playerTab === k ? kids : []);
+    // вміст рахується лише для відкритої вкладки: розмова й контракт не мають сенсу для гравця без клубу
+    const sec = (k, make) => (playerTab === k ? [].concat(make()) : []);
     return [
       el('div.player-top', [
         shirt,
@@ -515,18 +516,18 @@
         ]),
       ]),
       el('div.ptabs', { role: 'tablist' }, TABS.map(([k, l]) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(playerTab === k), onclick: () => { playerTab = k; render(); } }, l))),
-      ...sec('profile', el('div.panel.pcard', [
+      ...sec('profile', () => el('div.panel.pcard', [
         el('div.pcard-top', [radarSvg(p), playerCard(p), el('div.pcard-pos', [posMap(p), el('small.muted', 'Зелене — рідна позиція, жовте — може грати, бліде — освоює.')])]),
         el('h3', { style: { marginTop: '1rem' } }, ['Атрибути', el('small.muted', ` · підсвічено ключові для позиції «${FM.roleLabel(p.roles[0], p.side)}»`)]),
         el('div.attrs.attrs-full', ATTR_BLOCKS(p)),
         known(p) ? null : el('p.note', 'Гравця не розвідано: атрибути приблизні. Відправте скаута, щоб дізнатися точно.')])),
-      ...sec('profile', el('div.grid', [
+      ...sec('profile', () => el('div.grid', [
         el('div.panel', [el('h3', 'Особисте'), el('dl.facts', [
           el('dt', 'Дата народження'), el('dd', p.born ? [`${fmt.date(p.born)} (${W.age(p)} р.)`, genMark(p, 'born')] : '—'),
           el('dt', 'Країна'), el('dd', [FM.countries.name(p.nat), genMark(p, 'nat')]),
           el('dt', 'Зріст'), el('dd', p.height ? [`${p.height} см`, genMark(p, 'height')] : '—'),
-          el('dt', 'Збірна'), el('dd', p.caps ? `${p.caps} матчів, ${p.intlGoals || 0} голів` : 'не грав'),
-          el('dt', 'Кар’єра в лігах'), el('dd', p.leagueApps != null ? `${p.leagueApps} матчів, ${p.leagueGoals || 0} голів` : '—'),
+          el('dt', 'Збірна'), el('dd', p.caps ? `${FM.count(p.caps, 'match')}, ${FM.count(p.intlGoals || 0, 'goal')}` : 'не грав'),
+          el('dt', 'Кар’єра в лігах'), el('dd', p.leagueApps != null ? `${FM.count(p.leagueApps, 'match')}, ${FM.count(p.leagueGoals || 0, 'goal')}` : '—'),
           ...(p.onLoanFrom ? [el('dt', 'Оренда'), el('dd', 'з клубу ' + p.onLoanFrom)] : []),
         ])]),
         el('div.panel', [el('h3', 'Оцінка'), el('dl.facts', [
@@ -546,16 +547,16 @@
           ...(() => {
             const st = pstat(p.id);
             if (!st) return [el('dt', 'Сезон'), el('dd', 'ще не грав')];
-            return [el('dt', 'Сезон'), el('dd', `${st[0]} матчів, ${st[1]} голів, ${st[2]} передач`),
+            return [el('dt', 'Сезон'), el('dd', `${FM.count(st[0], 'match')}, ${FM.count(st[1], 'goal')}, ${FM.count(st[2], 'assist')}`),
               el('dt', 'Середня оцінка'), el('dd', (st[3] / st[0] / 10).toFixed(2).replace('.', ',')),
               el('dt', 'Картки'), el('dd', `${st[4]} жовтих, ${st[5]} червоних` + (banned(p.id) ? ' · пропускає наступний матч' : ''))];
           })(),
         ]), p.wiki ? el('p.note', ['Факти: ', el('a', { href: 'https://en.wikipedia.org/wiki/' + encodeURIComponent(p.wiki.replace(/ /g, '_')), target: '_blank', rel: 'noopener' }, 'Wikipedia')]) : null]),
       ])),
-      ...sec('profile', playerExtras(p)),
-      ...sec('stats', awardsLine(p), devChart(p), seasonStatsPanel(p)),
-      ...sec('deal', !p.retired && p.club !== state.clubId && !p.virtual ? scoutPanel(p) : null, p.retired ? el('p.muted', 'Гравець завершив кар’єру.') : p.club === state.clubId ? myPlayerPanel(p) : transferPanel(p)),
-      ...sec('talk', talkPanel(p)),
+      ...sec('profile', () => playerExtras(p)),
+      ...sec('stats', () => [awardsLine(p), devChart(p), seasonStatsPanel(p)]),
+      ...sec('deal', () => [!p.retired && p.club !== state.clubId && !p.virtual ? scoutPanel(p) : null, p.retired ? el('p.muted', 'Гравець завершив кар’єру.') : p.club === state.clubId ? myPlayerPanel(p) : transferPanel(p)]),
+      ...sec('talk', () => talkPanel(p)),
     ];
   }
   let playerTab = 'profile';
@@ -1035,7 +1036,7 @@
     const mood = conf >= 75 ? 'Правління задоволене вашою роботою.' : conf >= 50 ? 'Правління спокійне.' : conf >= 30 ? 'Правління занепокоєне.' : 'Правління на межі: ще кілька поразок — і вас звільнять.';
     const offers = state.jobOffers || [];
     return [
-      el('header', [el('h1', 'Правління'), el('span.muted', `${state.manager} · репутація ${b.rep} з 100`)]),
+      el('header', [el('h1', 'Правління'), el('span.muted', `${state.manager} · репутація ${Math.round(b.rep)} з 100`)]),
       expectCard(),
       el('div.grid', [
         el('div.panel', [el('h3', 'Очікування на сезон'),
@@ -1224,7 +1225,7 @@
     if (!sk) return screenOverview();
     return [
       el('header', [el('h1', 'Вас звільнено')]),
-      el('div.panel', [el('p', sk.reason), el('p', `${clubName(W.club(state.clubId))} шукає нового тренера. Ваша репутація: ${state.board.rep} з 100.`)]),
+      el('div.panel', [el('p', sk.reason), el('p', `${clubName(W.club(state.clubId))} шукає нового тренера. Ваша репутація: ${Math.round(state.board.rep)} з 100.`)]),
       el('div.panel', [el('h3', 'Пропозиції роботи'), sk.offers.length ? offerList(sk.offers, (id) => {
         FM.board.takeJob(W, state, id); state.sacked = null; state.jobOffers = []; pre = null; tableLeague = null; saveGame(); go('overview');
       }) : el('p.muted', 'Поки ніхто не телефонує.')]),
@@ -1289,7 +1290,7 @@
         { k: 'act', label: '', cell: (r) => el('span.offer-btns', [shortlistBtn(W.player(r.pid)), el('button.btn', { type: 'button', onclick: (e) => { e.stopPropagation(); FM.scouting.dismiss(state, r.id); saveGame(); render(); } }, 'Відхилити')]) },
       ],
     }) : el('p.muted', 'Поки немає. Дайте скауту завдання «Пошук гравців» — він надсилатиме рекомендації щотижня.'),
-    el('p.note', `Рекомендація лишається ${FM.scouting.KEEP} тижнів. Гравець, якого бачив скаут, оцінюється точно.`)]);
+    el('p.note', `Рекомендація лишається ${FM.count(FM.scouting.KEEP, 'week')}. Гравець, якого бачив скаут, оцінюється точно.`)]);
   }
 
   function scoutsPanel() {
@@ -1541,7 +1542,7 @@
         el('button.btn', { type: 'button', onclick: () => { if (inU21) Y.promote(state, p.id); else Y.toU21(W, state, p.id); saveGame(); render(); } }, inU21 ? 'До основи' : 'У U-21')])]);
     const w = res.filter((r) => r.score[0] > r.score[1]).length, d = res.filter((r) => r.score[0] === r.score[1]).length;
     return [
-      el('header', [el('h1', 'Молодіжна команда U-21'), el('span.muted', `${sq.length} гравців · сезон: ${w} В, ${d} Н, ${res.length - w - d} П`)]),
+      el('header', [el('h1', 'Молодіжна команда U-21'), el('span.muted', `${FM.count(sq.length, 'player')} · сезон: ${w} В, ${d} Н, ${res.length - w - d} П`)]),
       el('p.note', 'Гравці до 21 року в U-21 щотижня грають у молодіжній лізі й ростуть майже як гравці основи (на лаві — повільніше). До заявки першої команди вони не потрапляють, доки не підвищите. Вихованці академії після сезону одразу йдуть сюди. Для матчів потрібно щонайменше 7 гравців.'),
       el('div.grid', [
         el('div.panel', [el('h3', 'Склад U-21'), sq.length ? el('ul.plist', sq.sort((a, b) => b.pa - a.pa).map((p) => row(p, true))) : el('p.muted', 'Порожньо.')]),
@@ -3078,7 +3079,7 @@
     function drawViewBar() {
       if (!can3d) return viewBar.replaceChildren();
       miniPitch.hidden = mode3; v3wrap.hidden = !mode3;
-      viewBar.replaceChildren(
+      put(viewBar,
         el('div.tabs.view-mode', [['2d', '2D'], ['3d', '3D']].map(([v, l]) => el('button', { type: 'button', 'aria-pressed': String((v === '3d') === mode3), onclick: () => {
           mode3 = v === '3d'; try { localStorage.setItem(VIEW_KEY, v); } catch (_) { /* приватне вікно */ }
           if (mode3) ensure3d();
@@ -3176,10 +3177,18 @@
     const feedPause = el('span.feed-pause');
     const togglePause = () => { if (!started) return startMatch(); tabPaused = false; paused = !paused; drawSpeed(); drawControl(); };
     const pauseButton = (cls = '') => el('button.btn.tiny-btn.pause-btn' + cls, { type: 'button', disabled: finished || null, 'aria-pressed': String(paused),
-      onclick: (e) => { e.preventDefault(); e.stopPropagation(); togglePause(); } }, !started ? '▶ Почати матч' : paused ? '▶ Продовжити' : '⏸ Пауза');
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); togglePause(); } }, !started ? '▶ Почати матч' : !paused ? '⏸ Пауза' : talkAsked && M.halftime ? '▶ Другий тайм' : '▶ Продовжити');
     const playBox = el('div.bc-play'), actBox = el('div.bc-acts'), setBox = el('div.bc-settings', { hidden: true });
     let skipping = false;
-    const skipToHl = () => { skipping = true; if (!started) return startMatch(); if (paused) { paused = false; tabPaused = false; } drawSpeed(); };
+    const skipToHl = () => {
+      skipping = true;
+      if (!started) return startMatch();
+      const n = frames.length, fi = n ? Math.min(n - 1, Math.floor(acc * n)) : 0, now = wins.find(([a, b]) => fi >= a && fi < b);
+      if (now) acc = Math.min(1, now[1] / n); // момент уже йде — перегорнути його до кінця
+      hold = 0;
+      if (paused) { paused = false; tabPaused = false; }
+      drawSpeed(); drawControl();
+    };
     const drawSpeed = () => {
       feedPause.replaceChildren(...(finished ? [] : [pauseButton()]));
       const ib = (icon, label, fn, dis) => el('button.bc-ib', { type: 'button', title: label, 'aria-label': label, disabled: dis || finished || null, onclick: fn }, icon);
@@ -3324,10 +3333,11 @@
       if (myK == null || finished) { control.hidden = true; return; }
       control.hidden = false;
       const t = M.sides[myK];
-      const needTalk = !started || (talkAsked && M.halftime && !t.talked);
+      const atBreak = talkAsked && M.halftime && paused; // перерва триває, доки тренер не випустить команду
+      const needTalk = !started || atBreak;
       if (needTalk && tab !== 'tactics') { autoTab = true; setTab('tactics'); }
       else if (!needTalk && autoTab && tab === 'tactics') { autoTab = false; setTab('pitch'); }
-      if (!started) { control.replaceChildren(...preMatchBlocks(t)); return; }
+      if (!started) { put(control, ...preMatchBlocks(t)); return; }
       const live = t.onPitch.filter((x) => !x.out);
       // з поля: спершу найвтомленіші польові, воротар — в кінці; на поле: найкращі для позиції того, хто йде
       const outOrder = [...live].sort((a, b) => (a.slot.role === 'GK') - (b.slot.role === 'GK') || (a.cond - a.yellow * 10) - (b.cond - b.yellow * 10));
@@ -3344,17 +3354,18 @@
       const talk = M.halftime && !t.talked ? el('div.talk', [
         el('b', 'Промова в перерві'),
         el('div.talk-opts', Object.entries(FM.morale.TALKS).map(([k, d]) => el('button.btn', { type: 'button', title: d.hint, onclick: () => {
-          const e = M.halftimeTalk(myK, k, motK()); talkMsg = e ? e.text : null; flush(); paused = false; drawSpeed(); drawControl();
+          const e = M.halftimeTalk(myK, k, motK()); talkMsg = e ? e.text : null; flush(); drawSpeed(); drawControl();
         } }, d.label))),
         el('small.muted', 'Наведіть на варіант, щоб побачити, коли він доречний.'),
       ]) : talkMsg ? el('p.msg-ok', talkMsg) : null;
+      const secondHalf = atBreak ? el('div.actions.break-go', [el('button.btn.primary', { type: 'button', onclick: () => { paused = false; tabPaused = false; drawSpeed(); drawControl(); } }, '▶ Почати другий тайм')]) : null;
       const sets = state && myK != null ? TSETS.filter((k) => (state.tacticSets || {})[k] || k === (state.tacticKey || 'A')) : [];
       const setBtns = sets.length > 1 ? el('div.field', [el('b', 'Тактика'), el('div.tabs', sets.map((k) => el('button', { type: 'button', 'aria-pressed': String(t.setKey === k || (!t.setKey && k === (state.tacticKey || 'A'))), onclick: () => {
         const ts = (state.tacticSets || {})[k] || state.tactics;
         M.setShape(myK, ts.formation, { ...ts, familiarity: Math.min(1, (familiarity()[ts.formation] || 0) / 100) });
         t.setKey = k; flush(); drawControl();
       } }, `${TSET_UK[k]} · ${((state.tacticSets || {})[k] || state.tactics).formation}`)))]) : null;
-      const report = M.halftime && !t.talked ? el('div.half-report', [el('b', 'Звіт асистента за перший тайм'),
+      const report = atBreak || (M.halftime && !t.talked) ? el('div.half-report', [el('b', 'Звіт асистента за перший тайм'),
         el('ul.tips', M.halfReport(myK).map(([k, txt, act]) => el('li.tip-' + (k === 'ok' ? 'info' : k), [txt,
           applied.has(txt) ? el('div', el('span.chip.ok', '✓ застосовано'))
             : act ? el('div', el('button.btn.tiny-btn', { type: 'button', onclick: () => { if (M.applyTip(myK, act)) applied.add(txt); flush(); drawControl(); } }, `Застосувати: ${act.label}`)) : null]))),
@@ -3381,10 +3392,11 @@
         onclick: () => { const r = M.shout(myK, k); shoutMsg = r ? r.text : null; flush(); drawControl(); },
       }, d.label))), el('small.muted', act ? `Діє «${FM.match.SHOUTS[act.kind].label}» — ще ${Math.max(0, act.until - M.minuteNum)} хв.` : shoutMsg || 'Вигук діє 10 хвилин. Наведіть, щоб побачити ефект.')]);
       put(control,
-        el('div.control-head', [el('h3', paused ? 'Пауза — рішення тренера' : 'Рішення тренера'), pauseButton()]),
+        el('div.control-head', [el('h3', atBreak ? 'Перерва — рішення тренера' : paused ? 'Пауза — рішення тренера' : 'Рішення тренера'), pauseButton()]),
         reacts,
         report,
         talk,
+        secondHalf,
         shouts,
         instrBox,
         setBtns,
@@ -3399,7 +3411,7 @@
           t.subsLeft > 0 && t.bench.length ? el('div.pre-row', [
             el('div.field', [el('label', { for: 'sub-out' }, 'З поля'), outSel]),
             el('div.field', [el('label', { for: 'sub-in' }, 'На поле'), inSel]),
-            el('button.btn', { type: 'button', onclick: () => { if (M.sub(myK, outSel.value, inSel.value)) { flush(); drawControl(); } } }, 'Замінити'),
+            el('button.btn', { type: 'button', onclick: () => { if (M.sub(myK, outSel.value, inSel.value)) { flush(); drawSpeed(); drawControl(); } } }, 'Замінити'),
           ]) : el('p.muted', 'Замін більше немає.'),
           el('label.check', [el('input', { type: 'checkbox', checked: t.autoSubs || null, onchange: (e) => { t.autoSubs = e.target.checked; } }), ' Заміни на розсуд помічника']),
         ]),
@@ -3735,6 +3747,10 @@
     return weekNote() || 'Цього тижня матчу немає';
   }
   let running = false, contNote = null, topbarEl = null;
+  /** Підказка біля «Продовжити»: зникає сама, щойно змінився день, подія чи список листів. */
+  const noteKey = () => { const S = state.season, ev = FM.season.isOver(S) ? null : curEvent(); return `${S.year}-${S.week}-${curDay()}-${ev ? ev.kind : ''}-${needsAction().length ? 1 : 0}`; };
+  const setNote = (text) => { contNote = text ? { text, key: noteKey() } : null; };
+  const noteText = () => (contNote && contNote.key === noteKey() ? contNote.text : null);
   function contLabel() {
     if (running) return 'Іде час…';
     const n = needsAction().length;
@@ -3748,7 +3764,7 @@
     const unread = FM.market.unread(state);
     const box = el('div.topbar', [
       el('div.tb-date', [el('b', dateLabel()), el('small.muted', nextEventText())]),
-      contNote ? el('small.tb-note', contNote) : null,
+      noteText() ? el('small.tb-note', noteText()) : null,
       el('div.tb-actions', [
         unread ? el('a.btn.tb-mail', { href: '#inbox', title: 'Непрочитані повідомлення' }, `✉ ${unread}`) : null,
         FM.duo.on(state) ? el('button.btn.tb-duo', { type: 'button', disabled: running || null, title: 'Передати хід другому тренерові', onclick: () => { duoHandoff(); go('duo'); } }, `⇄ ${state.duo.other.manager}`)
@@ -3766,17 +3782,17 @@
     contNote = null;
     if (state.sacked) return go('sacked');
     if (FM.season.isOver(state.season)) return go('fixtures');
-    if (needsAction().length) { contNote = 'Спершу дайте відповідь на листи (або відкладіть їх).'; return location.hash === '#inbox' ? render() : go('inbox'); }
+    if (needsAction().length) { setNote('Спершу дайте відповідь на листи (або відкладіть їх).'); return location.hash === '#inbox' ? render() : go('inbox'); }
     const pl0 = FM.plan.current(W, state);
     if (pl0 && !pl0.nagged && state.season.week === 0 && !FM.plan.progress(W, state, pl0).all) {
       pl0.nagged = true; saveGame();
-      contNote = 'Асистент радить спершу пройти перші кроки. Можна й пропустити — натисніть «Продовжити» ще раз.';
+      setNote('Асистент радить спершу пройти перші кроки. Можна й пропустити — натисніть «Продовжити» ще раз.');
       return location.hash === '#plan' ? render() : go('plan');
     }
     const d = curDay(), ev0 = curEvent();
     if (ev0 && d >= ev0.day) return location.hash === '#fixtures' ? render() : go('fixtures');
     running = true; refreshTopbar();
-    const stop = (route, note) => { running = false; contNote = note || null; saveGame(); if (location.hash === '#' + route) render(); else go(route); };
+    const stop = (route, note) => { running = false; setNote(note); saveGame(); if (location.hash === '#' + route) render(); else go(route); };
     const step = () => {
       if (!running) return;
       const S = state.season;
@@ -3854,7 +3870,7 @@
         const ffp = FM.finance.endSeason(W, state);
         FM.market.news(state, ffp.text, 'club');
         for (const x of FM.finance.seasonEnd(W, state, { table: t, trophies: trophies.length + (champ ? 1 : 0), euro: ['ucl', 'uel', 'uecl'].includes(FM.season.zone(my.league, pos, t.length)) })) FM.market.news(state, x, 'club');
-        if (trophies.length) { state.board.rep = Math.min(100, state.board.rep + 5 * trophies.length); state.board.conf = Math.min(100, state.board.conf + 10); }
+        if (trophies.length) { for (const _ of trophies) FM.board.addRep(state, 5, 'big'); state.board.conf = Math.min(100, state.board.conf + 10); }
         if (champ) addTrophy(null, my.league);
         FM.career.addTrophies(state, state.history[state.history.length - 1].trophies);
         state.duoEnd = { verdict, ffp: ffp.text, league: my.league };
@@ -3874,6 +3890,8 @@
       state.lastReport = { ...main, league: e.league, awards: mainHist && mainHist.awards ? mainHist.awards[e.league] : main.awards, myRetired: [], youth: [], expired: [], golden: false,
         verdict: e.verdict.verdict, prize: e.verdict.prize, ffp: e.ffp, vision: null, ach: [], challenge: null };
       for (const m of main.moves || []) if (m.club === state.clubId) FM.market.news(state, m.up ? `Вітаємо! ${clubName(W.club(m.club))} виходить до ліги «${W.league(m.to).name}».` : `${clubName(W.club(m.club))} вилітає до ліги «${W.league(m.to).name}».`);
+      if ((main.moves || []).some((m) => m.club === state.clubId && !m.up)) FM.board.relegated(W, state, e.verdict);
+      state.lastReport.verdict = e.verdict.verdict;
       if (e.verdict.fired) state.sacked = { reason: e.verdict.verdict, offers: FM.board.jobOffers(W, state, 3, 'end') };
       else { FM.board.initSeason(W, state); state.jobOffers = []; }
       FM.missions.current(W, state);
@@ -3928,7 +3946,7 @@
       if (ok) { acceptOffer(o); quick.sold.push(`${nameOf(p)} (${M(o.fee)})`); } else rejectOffer(o);
     }
     for (const p of W.squad(state.clubId)) if (p.wantsOut) p.wantsOutAck = S.year;
-    for (const t of FM.routine.renewCore(W, state)) FM.market.news(state, t, 'players'); // інакше основа піде безкоштовно
+    for (const t of FM.routine.renewCore(W, state, true)) FM.market.news(state, t, 'players'); // інакше основа піде безкоштовно
     if (FM.tour.pending(W, state)) { if (!tourPick('camp', true).ok) tourPick('home', true); }
     for (const d of FM.finance.autoSign(W, state)) FM.market.news(state, `Асистент підписав спонсора: ${FM.finance.SLOTS[d.slot].label} — ${d.name}.`, 'club');
     if (state.evPending) { const r = FM.events.answer(W, state, 0, nameOf); if (r) FM.market.news(state, '🎲 Асистент вирішив за вас: ' + r, 'club'); }
@@ -3936,7 +3954,7 @@
 
   function quickRun(opts = {}) {
     const S = state.season;
-    if (FM.duo.on(state)) { contNote = 'У грі на двох відпустка й швидкий режим вимкнені: кожен тренер грає свої матчі сам.'; return go('fixtures'); }
+    if (FM.duo.on(state)) { setNote('У грі на двох відпустка й швидкий режим вимкнені: кожен тренер грає свої матчі сам.'); return go('fixtures'); }
     const h = opts.holiday || null;
     const untilWeek = !h ? null : h.until === 'season' ? 999 : h.until === 'window' ? (FM.market.windows(S).map(([a]) => a).find((a) => a > S.week) ?? 999) : h.until === 'match' ? S.week + 1 : S.week + Number(h.until);
     quick = { weeks: 0, w: 0, d: 0, l: 0, stop: null, running: true, start: S.week, holiday: !!h, sold: [] };
@@ -4261,7 +4279,7 @@
     if (state.pressBold && state.pressBold.y === S.year && state.pressBold.w === S.week - 1) {
       const lr = lastLeagueMatch(); delete state.pressBold;
       if (lr && lr.d < 0) { for (const p of W.squad(state.clubId)) p.morale = Math.max(0, (p.morale ?? 60) - 1); if (state.board) state.board.conf = Math.max(0, state.board.conf - 1.5); FM.market.news(state, `Гучні слова на прес-конференції обернулися проти вас: після поразки ${lr.score} газети цитують вас із сарказмом.`, 'club'); }
-      else if (lr && lr.d > 0) { if (state.board) state.board.rep = Math.min(100, state.board.rep + 1); FM.market.news(state, `Слова дотримано: ${lr.score}. Преса пише про «тренера, який відповідає за свої слова».`, 'club'); }
+      else if (lr && lr.d > 0) { FM.board.addRep(state, 1); FM.market.news(state, `Слова дотримано: ${lr.score}. Преса пише про «тренера, який відповідає за свої слова».`, 'club'); }
     }
     // випадкова подія тижня: новина або лист з вибором
     const ev = FM.events.week(W, state, nameOf, genOf);
@@ -4391,7 +4409,7 @@
     const verdict = FM.board.endSeason(W, state);
     const ffp = FM.finance.endSeason(W, state); // фінансовий фейр-плей — за фінансами цього сезону
     FM.market.news(state, ffp.text, 'club');
-    if (trophies.length) { state.board.rep = Math.min(100, state.board.rep + 5 * trophies.length); state.board.conf = Math.min(100, state.board.conf + 10); }
+    if (trophies.length) { for (const _ of trophies) FM.board.addRep(state, 5, 'big'); state.board.conf = Math.min(100, state.board.conf + 10); }
     state.youthBonus = (FM.club.lvl(state, 'youth') - 10) + (FM.club.facilities(W, state.clubId).youth - 10) * 0.8;
     const contracts = FM.market.endSeason(W, state);
     const rep = FM.dev.endSeason(W, state);
@@ -4433,6 +4451,7 @@
     }
     state.lastReport.playoffs = Object.values(po).map((r) => `${r.name}: ${clubName(W.club(r.winner))}`);
     const moves = FM.season.promote(W, S, po);
+    if (moves.some((m) => m.club === state.clubId && !m.up)) FM.board.relegated(W, state, verdict);
     for (const m of moves) {
       const c = W.club(m.club);
       c.income0 = Math.round(c.income0 * (m.up ? 1.4 : 0.72) * 100) / 100;
@@ -4500,6 +4519,7 @@
     FM.nations.ensurePools(W, state); // замість тих, хто завершив кар'єру, — нові гравці збірних
     FM.market.init(W, state);
     FM.club.init(W, state);
+    FM.market.summer(W, state); // сильні гравці без контракту домовилися з клубами ще до старту
     for (const c of W.clubs.values()) delete c.vacancy;
     state.cups = FM.cups.createAll(W, state.season, tables);
     // Суперкубки: чемпіон проти володаря кубка (або віце-чемпіона), Суперкубок УЄФА
@@ -4686,13 +4706,13 @@
     const pct = s.p ? Math.round((s.w / s.p) * 100) : 0;
     const ach = state.ach || {};
     return [
-      el('header', [el('h1', state.manager), el('span.muted', `Репутація ${state.board ? state.board.rep : '—'} з 100 · ${C.LIC[c.licence].label}`)]),
+      el('header', [el('h1', state.manager), el('span.muted', `Репутація ${state.board ? Math.round(state.board.rep) : '—'} з 100 · ${C.LIC[c.licence].label}`)]),
       el('div.grid', [
         el('div.panel', [el('h3', 'Навички'), el('ul.attrs', Object.entries(C.CATTRS).map(([k, d]) => el('li', { title: d.hint }, [d.label, el('b.' + attrClass(c.attrs[k]), String(c.attrs[k]))]))),
           el('p.note', 'Навички ростуть з досвідом (кожні 12 матчів) і після курсів ліцензій.')]),
         el('div.panel', [el('h3', 'Ліцензія'), el('p', `${C.LIC[c.licence].label}: ${C.LIC[c.licence].maxLvl > 500 ? 'можна очолити будь-який клуб' : 'клуби з рівнем складу до ' + C.LIC[c.licence].maxLvl}.`),
           c.course ? el('p', `Триває курс на ліцензію ${c.course.lic}: ще ${c.course.left} тиж.`)
-            : next ? el('button.btn', { type: 'button', onclick: () => { const r = C.startCourse(W, state); coachMsg = r.ok ? `Курс почався: ${r.weeks} тижнів. Клуб заплатив ${FM.market.fmtM(r.cost)}` : r.reason; saveGame(); render(); } },
+            : next ? el('button.btn', { type: 'button', onclick: () => { const r = C.startCourse(W, state); coachMsg = r.ok ? `Курс почався: ${FM.count(r.weeks, 'week')}. Клуб заплатив ${FM.market.fmtM(r.cost)}` : r.reason; saveGame(); render(); } },
               `Курс на ліцензію ${next} (${C.LIC[next].weeks} тиж., ${FM.market.fmtM(C.LIC[next].cost)})`) : el('p.muted', 'Найвища ліцензія.'),
           coachMsg ? el('p.muted', coachMsg) : null]),
         el('div.panel', [el('h3', 'Кар’єра'), el('dl.facts', [
@@ -4844,7 +4864,7 @@
           el('button.btn.link', { type: 'button', onclick: () => { a.p.wantsOutAck = S.year; done(); } }, 'Пізніше')])]);
       return el('li.act', [el('span', `Вільні спонсорські пакети: ${(a.free || []).map((x) => FM.finance.SLOTS[x].label.toLowerCase()).join(', ')}. Правління просить підписати контракти.`), el('span.offer-btns', [el('a.btn.primary', { href: '#board' }, 'Обрати'),
         el('button.btn.link', { type: 'button', onclick: () => { state.sponsorLater = S.year; done(); } }, 'Пізніше')])]);
-    })), contNote ? el('p.msg-bad', contNote) : null]);
+    })), noteText() ? el('p.msg-bad', noteText()) : null]);
   }
 
 
@@ -5027,7 +5047,7 @@
     const sm = FM.nations.summary(T);
     st.tours = (st.tours || []).concat([{ name: sm.name, winner: sm.winner, ukr: sm.ukr }]);
     FM.market.news(state, `${sm.name}: переможець — ${FM.countries.name(sm.winner)}. Україна: ${sm.ukr}.`, 'intl');
-    if (sm.winner === 'UKR') { state.ach = state.ach || {}; state.ach.euro_ukr = seasonLabel(); if (state.board) state.board.rep = Math.min(100, state.board.rep + 15); }
+    if (sm.winner === 'UKR') { state.ach = state.ach || {}; state.ach.euro_ukr = seasonLabel(); FM.board.addRep(state, 15, 'big'); }
     st.lastTour = sm; delete st.tourney;
   }
   /** Зіграти наступний матч України на турнірі (live — з трансляцією). */
@@ -5043,7 +5063,7 @@
     const done = (r) => {
       FM.nations.recordTour(T, nm, r, FM.rng(`tourpens-${T.seed}-${T.year}`));
       const sc = myK === 0 ? r.score : [r.score[1], r.score[0]], d = sc[0] - sc[1];
-      if (state.board) state.board.rep = Math.max(0, Math.min(100, state.board.rep + (d > 0 ? 2 : d < 0 ? -1 : 0)));
+      FM.board.addRep(state, d > 0 ? 2 : d < 0 ? -1 : 0, 'big');
       FM.market.news(state, `${T.name}, ${nm.label}: Україна — ${FM.countries.name(myK === 0 ? nm.m.b : nm.m.a)} ${sc.join(':')}${nm.m.pens ? ' (пенальті)' : ''}.`, 'intl');
       if (T.winner || (T.stage.UKR && T.stage.UKR !== 'переможець')) finishTourney(); // турнір скінчився або Україна вибула — решту дограє помічник
       saveGame();
@@ -5449,9 +5469,9 @@
         if (row.p <= 1) add('📋', `Після першого туру: ${pos}-е місце. ${pos === 1 ? 'Ідеальний старт!' : ''}`);
         else add(d > 0 ? '⬆️' : d < 0 ? '⬇️' : '➡️', `Таблиця: ${snap.pos}-е → ${pos}-е${d ? ` (${d > 0 ? '+' : ''}${d})` : ''}. ${pos === 1 ? `Відрив від другого — ${(row.pts - (t[1] || row).pts)} очк.` : `До лідера — ${t[0].pts - row.pts} очк.`}`, d > 0 ? 'up' : d < 0 ? 'down' : '');
         const st = FM.drama.streak(S, me.id);
-        if (snap.streak.losses >= 3 && my > th) { add('💪', `Команда відповіла на кризу: перемога після ${snap.streak.losses} поразок поспіль.`, 'up'); drLog('💪', `Кінець кризи: перемога ${my}:${th}${snap.ev ? ' над ' + clubName(W.club(snap.ev.opp)) : ''}.`); }
-        else if (st.wins >= 3) add('📈', `${st.wins} перемоги поспіль.`, 'up');
-        else if (st.unbeaten >= 5) add('📈', `Без поразок: ${st.unbeaten} матчів.`, 'up');
+        if (snap.streak.losses >= 3 && my > th) { add('💪', `Команда відповіла на кризу: перемога після ${snap.streak.losses} ${FM.plural(snap.streak.losses, 'поразки', 'поразок', 'поразок')} поспіль.`, 'up'); drLog('💪', `Кінець кризи: перемога ${my}:${th}${snap.ev ? ' над ' + clubName(W.club(snap.ev.opp)) : ''}.`); }
+        else if (st.wins >= 3) add('📈', `${FM.count(st.wins, 'win')} поспіль.`, 'up');
+        else if (st.unbeaten >= 5) add('📈', `Без поразок: ${FM.count(st.unbeaten, 'match')}.`, 'up');
         else if (st.losses >= 2) add('📉', `${st.losses} поразки поспіль.`, 'down');
         for (const x of FM.drama.milestones(W, S, me.id, m, myK, nameOf, knownHist)) { add(x.icon, x.text, 'gold'); drLog(x.icon, x.text); FM.market.news(state, `${x.icon} ${x.text}`, 'club'); }
       }
@@ -5516,8 +5536,8 @@
     const S = state.season, me = W.club(state.clubId), d = drState();
     let c; try { c = FM.drama.clinch(S, W, me.id); } catch (_) { return; }
     const F = seasonFacts(), lg = W.league(me.league), row = F.row;
-    const rec = `${row.w || 0} перемог, ${row.d || 0} нічиїх, ${row.l || 0} поразок · ${row.pts || 0} очок`;
-    const tops = [F.scorer ? `Бомбардир: ${nameOf(F.scorer.p)} — ${F.scorer.st[1]} голів` : null, F.best ? `Найкращий гравець: ${nameOf(F.best.p)} (середня оцінка ${String(Math.round(F.best.st[3] / F.best.st[0]) / 10).replace('.', ',')})` : null].filter(Boolean);
+    const rec = `${FM.count(row.w || 0, 'win')}, ${FM.count(row.d || 0, 'draw')}, ${FM.count(row.l || 0, 'loss')} · ${FM.count(row.pts || 0, 'point')}`;
+    const tops = [F.scorer ? `Бомбардир: ${nameOf(F.scorer.p)} — ${FM.count(F.scorer.st[1], 'goal')}` : null, F.best ? `Найкращий гравець: ${nameOf(F.best.p)} (середня оцінка ${String(Math.round(F.best.st[3] / F.best.st[0]) / 10).replace('.', ',')})` : null].filter(Boolean);
     const left = c.rem ? `за ${c.rem} ${FM.plural(c.rem, 'тур', 'тури', 'турів')} до фінішу` : 'в останньому турі';
     if (c.champion && !d.cer.champ) {
       d.cer.champ = true; drLog('🏆', `Чемпіонство ${left}!`);
@@ -5531,7 +5551,7 @@
     }
     if (c.relegated && !d.cer.rel) {
       d.cer.rel = true; drLog('⬇️', 'Виліт став неминучим.');
-      ceremony({ kind: 'sad', icon: '🌧', title: 'Виліт', sub: `${clubName(me)} покидає ${lg.name}. Математично шансів більше немає.`, lines: [rec, 'Правління чекає плану на повернення. Вболівальники — характеру в останніх турах.'], btn: 'Тримати удар' });
+      ceremony({ kind: 'sad', icon: '🌧', title: 'Виліт', sub: `${clubName(me)}: виліт із ліги «${lg.name}». Математично шансів більше немає.`, lines: [rec, 'Правління чекає плану на повернення. Вболівальники — характеру в останніх турах.'], btn: 'Тримати удар' });
     }
   }
   /** Повноекранна церемонія: трофей, конфеті в кольорах клубу, фанфари (kind: gold — радість, sad — сум). */
@@ -5615,7 +5635,7 @@
     const date = ev.kind === 'mid' || ev.kind === 'league' ? FM.season.fixtureDate(S, ev.f) : FM.season.dayDate(S, S.week, ev.day);
     const t = FM.season.table(S, W, opp.league), oppPos = t.findIndex((r) => r.id === opp.id) + 1, row = t[oppPos - 1];
     // місце в таблиці — лише коли вже зіграно хоч тур (до старту всі «на 14-му місці» за алфавітом)
-    const oppInfo = `${opp.league === c.league ? '' : W.league(opp.league).name + ', '}${oppPos && row && row.p ? `${oppPos}-е місце, ${row.pts} ${FM.plural(row.pts, 'очко', 'очки', 'очок')}` : ''}`;
+    const oppInfo = [opp.league === c.league ? '' : W.league(opp.league).name, oppPos && row && row.p ? `${oppPos}-е місце, ${row.pts} ${FM.plural(row.pts, 'очко', 'очки', 'очок')}` : ''].filter(Boolean).join(', ');
     const out = W.club(c.id).players.filter((id) => banned(id) || W.player(id).injury > 0).map((id) => nameOf(W.player(id)) + (W.player(id).injury ? ` (травма, ${W.player(id).injury} тиж.)` : ' (дискв.)'));
     const derby = ev.kind !== 'friendly' && FM.rivals.derby(W, state.clubId, opp.id);
     const play = (live) => (ev.kind === 'cup' ? playMyCup(live) : ev.kind === 'friendly' ? playPreFriendly(live) : playMyMatch(live));

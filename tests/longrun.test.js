@@ -47,6 +47,9 @@ test('два сезони: кількість гравців, рівень лі�
     FM.dev.newSeason(W, state);
     FM.market.init(W, state);
     FM.board.initSeason(W, state);
+    FM.market.summer(W, state);
+    const jobless = [...W.players.values()].filter((p) => p.free && !p.club && !p.retired && p.ca >= 150);
+    assert.ok(jobless.length <= 20, `зірок без клубу на старті ${state.season.year}: ${jobless.length}`);
     state.cups = FM.cups.createAll(W, state.season, tables);
     FM.cups.payParticipation(W, state);
   }

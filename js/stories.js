@@ -66,12 +66,12 @@
     const ws = streak(res, 'w'), ls = streak(res, 'l'), nl = noLoss(res);
     if (ws >= 4 && fresh('wave-' + ws, 3)) {
       for (const p of sq) mor(p, 2);
-      out.push({ text: R.pick([`Команда на хвилі: ${ws} перемог поспіль! У роздягальні сміються й жартують, на тренуваннях — вогонь.`, `${ws} перемог поспіль. Газети пишуть про «нову силу ліги», вболівальники мріють.`]), cat: 'club' });
+      out.push({ text: R.pick([`Команда на хвилі: ${FM.count(ws, 'win')} поспіль! У роздягальні сміються й жартують, на тренуваннях — вогонь.`, `${ws} перемог поспіль. Газети пишуть про «нову силу ліги», вболівальники мріють.`]), cat: 'club' });
       if (FM.club) { const f = FM.club.fans(W, state.clubId); f.mood = clamp(f.mood + 3); }
-    } else if (nl >= 8 && fresh('unbeaten-' + nl, 4)) out.push({ text: `Без поразок уже ${nl} матчів. Суперники виходять проти вас обережніше.`, cat: 'club' });
+    } else if (nl >= 8 && fresh('unbeaten-' + nl, 4)) out.push({ text: `Без поразок уже ${FM.count(nl, 'match')}. Суперники виходять проти вас обережніше.`, cat: 'club' });
     if (ls >= 3 && fresh('crisis', 6)) {
       const cap = ranked.find((p) => (p.attrs.lea || 0) >= 14 && (p.morale ?? 60) >= 50);
-      if (cap && R.chance(0.5)) { for (const p of sq) mor(p, 2); out.push({ text: `${name(cap)} зібрав команду після ${ls} поразок поспіль: «Ми все виправимо — разом». Роздягальня прислухалась до лідера.`, cat: 'players' }); }
+      if (cap && R.chance(0.5)) { for (const p of sq) mor(p, 2); out.push({ text: `${name(cap)} зібрав команду після ${ls} ${FM.plural(ls, 'поразки', 'поразок', 'поразок')} поспіль: «Ми все виправимо — разом». Роздягальня прислухалась до лідера.`, cat: 'players' }); }
       else ask('st_crisis', `Криза: ${ls} поразки поспіль. Гравці опустили голови, преса вимагає відповідей. Як діяти?`, null);
     }
     // ---- гравці ----

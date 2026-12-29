@@ -3,6 +3,22 @@
   'use strict';
   const FM = (root.FM = root.FM || {});
 
+  /** Українська множина: plural(3, 'очко', 'очки', 'очок') → «очки». */
+  FM.plural = (n, one, few, many) => {
+    const a = Math.abs(n) % 100, b = a % 10;
+    if (a > 10 && a < 20) return many;
+    if (b === 1) return one;
+    if (b >= 2 && b <= 4) return few;
+    return many;
+  };
+  /** Число разом зі словом: count(3, 'match') → «3 матчі». */
+  const WORDS = {
+    match: ['матч', 'матчі', 'матчів'], goal: ['гол', 'голи', 'голів'], assist: ['передача', 'передачі', 'передач'], point: ['очко', 'очки', 'очок'],
+    win: ['перемога', 'перемоги', 'перемог'], draw: ['нічия', 'нічиї', 'нічиїх'], loss: ['поразка', 'поразки', 'поразок'],
+    week: ['тиждень', 'тижні', 'тижнів'], player: ['гравець', 'гравці', 'гравців'], season: ['сезон', 'сезони', 'сезонів'], trophy: ['трофей', 'трофеї', 'трофеїв'],
+  };
+  FM.count = (n, w) => `${n} ${FM.plural(n, ...WORDS[w])}`;
+
   const ROLE_LABEL = { GK: 'ВР', CB: 'ЦЗ', DM: 'ОП', CM: 'ЦП', AM: 'АП', ST: 'НП' };
   const ROLE_NAME = {
     GK: 'Воротар', CB: 'Центральний захисник', FB: 'Крайній захисник', DM: 'Опорний півзахисник',
@@ -87,6 +103,15 @@
       for (const [id, patch] of Object.entries(saved.c || {})) if (clubs.has(id)) Object.assign(clubs.get(id), patch);
     }
 
+    /** Рівень кожної ліги: середній CA провідних гравців (по 16 на клуб). */
+    function leagueLevels(list, leagueOf) {
+      const by = {}, out = {};
+      for (const p of list) { const l = p.club && !p.retired && leagueOf(p.club); if (l) (by[l] = by[l] || []).push(p.ca); }
+      for (const l of db.leagues) { const xs = (by[l.id] || []).sort((a, b) => b - a).slice(0, l.size * 16); out[l.id] = xs.length ? xs.reduce((s, x) => s + x, 0) / xs.length : 0; }
+      return out;
+    }
+    let level0 = null;
+
     /** Склад кожного клубу — з поля club гравців (гравець без клубу — вільний агент або завершив кар'єру). */
     function reindex() {
       for (const c of clubs.values()) c.players = [];
@@ -123,6 +148,12 @@
       clubLevel(clubId) {
         const top = clubs.get(clubId).players.map((id) => players.get(id).ca).sort((a, b) => b - a).slice(0, 16);
         return top.length ? top.reduce((s, x) => s + x, 0) / top.length : 0;
+      },
+      /** Наскільки кожна ліга нині сильніша (+) чи слабша (−), ніж на старті бази: { ліга: різниця }. */
+      leagueDrift() {
+        level0 = level0 || leagueLevels(db.players, (id) => (baseC.get(id) || {}).league);
+        const now = leagueLevels(players.values(), (id) => (clubs.get(id) || {}).league);
+        return Object.fromEntries(db.leagues.map((l) => [l.id, now[l.id] && level0[l.id] ? Math.round((now[l.id] - level0[l.id]) * 10) / 10 : 0]));
       },
       /** Перевести гравця в інший клуб (null — вільний агент / завершив кар'єру). */
       move(pid, clubId) {
