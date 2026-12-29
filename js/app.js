@@ -3273,7 +3273,10 @@
       if (hasCtl && !finished) {
         const t = M.sides[myK];
         actBox.replaceChildren(
-          el('button.btn', { type: 'button', onclick: () => { autoTab = false; setTab('tactics'); } }, [FM.icon('swap'), ` Заміна (${t.subsLeft})`]),
+          el('button.btn', { type: 'button', onclick: () => { // одразу до замін: на телефоні вони нижче вигуків і ментальності
+            autoTab = false; setTab('tactics');
+            const box = control.querySelector('.subs'); if (box) box.scrollIntoView({ block: 'center' });
+          } }, [FM.icon('swap'), ` Заміна (${t.subsLeft})`]),
           el('button.btn', { type: 'button', onclick: () => { autoTab = false; instrOpen = true; setTab('tactics'); drawControl(); } }, 'Інструкції'),
           t.formation ? el('span.bc-chip', t.formation) : null,
           el('label.bc-ment', [el('span.muted', 'Ментальність'), el('select', { 'aria-label': 'Ментальність', onchange: (e) => { M.setTactics(myK, { mentality: e.target.value }); flush(); drawControl(); } },
