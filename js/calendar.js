@@ -139,6 +139,17 @@
     return weekOf(S.cal.start, S.year, [d.getUTCMonth() + 1, d.getUTCDate()]);
   }
 
-  FM.cal = { at, LEAGUES, seasonStart, weekOf, build, weekK, cupDay, weekKind };
+  // Коли починають матчі: [година, вага]. У будні — ввечері, у вихідні — від обіду до вечора. У базі часу немає, тож його дає жереб.
+  const SLOTS = { week: [[18, 1], [19, 3], [20.75, 4], [21, 2]], weekend: [[13, 1.5], [15, 3], [17.5, 2.5], [20, 2.5]] };
+  const SUNSET = [16.7, 17.5, 18.3, 20.1, 20.9, 21.4, 21.2, 20.4, 19.2, 18.1, 16.5, 16.2]; // захід сонця за місяцями (середня Європа)
+  /** Час початку матчу: date — «2026-10-24», seed — щоб той самий матч завжди мав той самий час. night — другий тайм уже під прожекторами. */
+  function kickoff(date, seed) {
+    const d = new Date(String(date).slice(0, 10) + 'T12:00:00Z'), wd = d.getUTCDay();
+    const list = wd === 0 || wd === 6 ? SLOTS.weekend : SLOTS.week;
+    const h = FM.rng(`kick-${String(date).slice(0, 10)}-${seed}`).weighted(list, (x) => x[1])[0];
+    return { time: `${Math.floor(h)}:${String(Math.round((h % 1) * 60)).padStart(2, '0')}`, night: h + 1 > SUNSET[d.getUTCMonth()] };
+  }
+
+  FM.cal = { at, LEAGUES, seasonStart, weekOf, build, weekK, cupDay, weekKind, kickoff };
   if (typeof module !== 'undefined' && module.exports) module.exports = FM;
 })(typeof window !== 'undefined' ? window : globalThis);

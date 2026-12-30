@@ -126,7 +126,8 @@
   const RATIO_REF = 1;
   const BASE_Q = 0.073;
   const FINISH_K = 1.18; // калібрування реалізації відносно воротаря
-  const SIM_QK = 0.65; // калібрування реалізації в детальному рушії (js/sim.js)
+  const GK_SAVE = 0.12, GK_GOAL = 0.4; // оцінка воротаря: за сейв і за пропущений
+  const SIM_QK = 1; // калібрування реалізації в детальному рушії (js/sim.js)
 
   // ваги ролей і варіантів — масивами (рахується дуже часто: підбір складу перебирає всі схеми)
   const W_ENTRIES = new Map();
@@ -1053,7 +1054,7 @@
     // детальний рушій: 22 гравці й м'яч на полі (для матчів людини; решта ліг — класичний, швидкий)
     const useSim = !!(FM.sim && (opts.engine ? opts.engine === 'sim' : FM.match.simFor && FM.match.simFor(opts)));
     if (useSim) {
-      const homeMul = opts.neutral ? 1 : 1.035, awayMul = opts.neutral ? 1 : 0.985;
+      const homeMul = opts.neutral ? 1 : 1.05, awayMul = opts.neutral ? 1 : 0.972;
       const kOf = (x) => (x._k != null ? x._k : (x._k = H.onPitch.includes(x) ? 0 : 1));
       const scored = (f) => { const g = [H.stats.goals, A.stats.goals]; f(); return H.stats.goals > g[0] ? 0 : A.stats.goals > g[1] ? 1 : null; };
       sim = FM.sim.create({
@@ -1147,7 +1148,7 @@
         : miss === 'saved' ? RC.pick([`Б’є ${name(x.p)}… ${gkN} ТЯГНЕ! ${tally}.`, `${gkN} вгадує кут і відбиває удар ${G(x.p) || name(x.p)}! ${tally}.`])
         : miss === 'wide' ? `${name(x.p)} б’є повз ворота! ${tally}.` : `${name(x.p)} — у стійку! ${tally}.`;
       evSec = 59;
-      events.push({ min: 'Пен.', type: goal ? 'pengoal' : 'penmiss', team: k, text, score: [H.stats.goals, A.stats.goals], so: so.k.slice(), sec: 59 });
+      events.push({ min: 'Пен.', type: goal ? 'pengoal' : 'penmiss', team: k, text, score: [H.stats.goals, A.stats.goals], so: so.k.slice(), sec: sim ? sim.penAt : 59 });
       if (sim && sim.penFrames) sim.penFrames(x, gk, goal ? 'goal' : miss);
       // вирішено? перші п'ять ударів — якщо хтось уже не наздожене; далі — до першого промаху
       const r0 = Math.max(0, 5 - so.n[0]), r1 = Math.max(0, 5 - so.n[1]);
@@ -1276,8 +1277,8 @@
           const minutes = (x.subbedOff || 93) - (x.subbedOn || 0);
           let r = 6.3 + 0.25 * res + pf.goals * 1.0 + pf.assists * 0.6 + pf.shots * 0.05 - pf.yellow * 0.2 - (pf.red ? 1.5 : 0) - (pf.og || 0) * 0.8; // автогол
           r += (pf.keyPasses || 0) * 0.12 + ((pf.tackles || 0) + (pf.interceptions || 0) + (pf.blocks || 0)) * 0.03 + (pf.passes ? (pf.passOk / pf.passes - 0.8) * 0.8 : 0);
-          if (x.slot.role === 'GK') r += pf.saves * 0.25 - pf.conceded * 0.35 + (o.stats.goals === 0 ? 0.6 : 0);
-          else if (LINE[x.slot.role] === 'def') r += (o.stats.goals === 0 ? 0.5 : -0.15 * o.stats.goals);
+          if (x.slot.role === 'GK') r += pf.saves * GK_SAVE - pf.conceded * GK_GOAL + (o.stats.goals === 0 ? 0.55 : 0); // звичайний сейв — це робота воротаря, а не подвиг
+          else if (LINE[x.slot.role] === 'def') r += 0.25 + (o.stats.goals === 0 ? 0.55 : -0.15 * o.stats.goals);
           r += (slotValue(x.p, x.slot) - 12) * 0.06 + R.range(-0.35, 0.35);
           if (minutes < 20) r = 6 + (r - 6) * 0.5;
           ratings.push({ team: t.k, id: x.p.id, player: x.p, role: x.slot.role, rating: Math.round(Math.max(3, Math.min(10, r)) * 10) / 10,
@@ -1292,7 +1293,7 @@
         if (!played) return null;
         const res = Math.sign(sc[k] - sc[1 - k]);
         let r = 6.4 + 0.15 * res + pf.goals + pf.assists * 0.6 + pf.shots * 0.08 + (pf.keyPasses || 0) * 0.15 - pf.yellow * 0.2 - (pf.red ? 1.5 : 0);
-        if (x.slot.role === 'GK') r += pf.saves * 0.25 - pf.conceded * 0.35;
+        if (x.slot.role === 'GK') r += pf.saves * GK_SAVE - pf.conceded * GK_GOAL;
         r += (slotValue(x.p, x.slot) - 12) * 0.05 + RS.range(-0.3, 0.3);
         return Math.round(Math.max(3, Math.min(10, r)) * 10) / 10;
       };

@@ -49,7 +49,7 @@
     if (kind === 'contract') {
       if (b.conf < 72 || (b.seasons || 0) < 1) return { ok: false, text: 'Правління відповідає: поговоримо після вдалого сезону.' };
       b.contract = S.year + 3;
-      b.rep = Math.min(100, b.rep + 2);
+      FM.board.addRep(state, 2);
       return { ok: true, text: `Новий контракт до літа ${b.contract}. З довгим контрактом правління терплячіше до невдач.` };
     }
     if (kind === 'affiliate') {

@@ -42,3 +42,11 @@ test('числівники й порожні дані', () => {
   assert.ok(!none.lead.includes('глядач'));
   assert.ok(!none.paras.some((p) => p.includes('«')));
 });
+
+test('пара з двох матчів: далі йде той, хто виграв серію, навіть якщо матч він програв', () => {
+  const m = FM.match.play({ home: team(club('Arsenal')), away: team(club('Chelsea')), seed: 'so' });
+  m.score = [2, 0]; m.et = true; m.shootout = { score: [3, 4], winner: 1, log: [] };
+  const r = FM.report.article(m, { home: 'Перші', away: 'Другі', myK: null });
+  assert.ok(r.head.includes('Другі') && !r.head.includes('Перші'), r.head);
+  assert.ok(r.paras.some((p) => p.includes('у якій Другі сильніший: 3:4')), r.paras.join(' '));
+});

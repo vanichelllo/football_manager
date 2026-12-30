@@ -12,7 +12,7 @@
     derby: { text: 'Виграти дербі', reward: 'довіра +6, фанати +8', ok: (c) => c.res.some((r) => r.derby && r.gf > r.ga), give: (c) => { conf(c, 6); fans(c, 8); } },
     youth: { text: 'Гравець до 21 року забиває', reward: 'настрій молоді +5', ok: (c) => c.res.some((r) => r.scorers.some((id) => (c.W.age(c.W.player(id)) ?? 30) <= 21)),
       give: (c) => { for (const p of c.W.squad(c.state.clubId)) if ((c.W.age(p) ?? 30) <= 21) p.morale = Math.min(100, (p.morale ?? 60) + 5); } },
-    underdog: { text: 'Не програти сильнішому суперникові', reward: 'репутація +2', ok: (c) => c.res.some((r) => r.strong && r.gf >= r.ga), give: (c) => { if (c.state.board) c.state.board.rep = Math.min(100, c.state.board.rep + 2); } },
+    underdog: { text: 'Не програти сильнішому суперникові', reward: 'довіра +2, репутація', ok: (c) => c.res.some((r) => r.strong && r.gf >= r.ga), give: (c) => { conf(c, 2); if (FM.board) FM.board.addRep(c.state, 1); } },
   };
   function conf(c, d) { if (c.state.board) c.state.board.conf = Math.min(100, c.state.board.conf + d); }
   function fans(c, d) { const f = FM.club.fans(c.W, c.state.clubId); f.mood = Math.min(100, f.mood + d); }

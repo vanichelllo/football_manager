@@ -8,6 +8,7 @@
   const mor = (p, d) => { if (p) p.morale = clamp((p.morale ?? 60) + d); };
   const fans = (W, state, d) => { const f = FM.club.fans(W, state.clubId); f.mood = clamp(f.mood + d); };
   const money = (W, state, d) => { const c = W.club(state.clubId); c.balance = r2(c.balance + d); if (state.board && state.board.fin) state.board.fin.other = r2((state.board.fin.other || 0) + d); };
+  const rep = (state, d) => { if (FM.board) FM.board.addRep(state, d); };
   const conf = (state, d) => { if (state.board) state.board.conf = clamp(state.board.conf + d); };
   const k = (W, state) => Math.max(0.02, W.club(state.clubId).income0 || 0.05); // гроші — у масштабі клубу
   const ownerGift = (c) => r2(Math.min(120, k(c.W, c.state) * 60)); // ≈1,5 сезонного доходу клубу
@@ -26,7 +27,7 @@
     { id: 'boots', w: 2, need: 'star', text: (c) => `${c.n(c.star)} загубив «щасливі» бутси й тиждень ходить похмурий. Пошуки тривають.`, fx: (c) => mor(c.star, -4) },
     { id: 'storm', w: 1, text: (c) => `Буря зірвала частину даху над трибуною. Ремонт коштуватиме ${FM.market.fmtM(r2(k(c.W, c.state) * 0.8))}.`, fx: (c) => money(c.W, c.state, -k(c.W, c.state) * 0.8) },
     { id: 'kit', w: 2, text: () => 'У мережу «злили» дизайн нової форми — фанати в захваті. Магазин не встигає приймати передзамовлення.', fx: (c) => { fans(c.W, c.state, 3); money(c.W, c.state, k(c.W, c.state) * 0.6); } },
-    { id: 'rumour', w: 1, text: () => 'Таблоїди пишуть, що вами цікавиться клуб з топ-ліги. Правління нервує, а ваша репутація росте.', fx: (c) => { conf(c.state, -2); if (c.state.board) c.state.board.rep = Math.min(100, c.state.board.rep + 1); } },
+    { id: 'rumour', w: 1, text: () => 'Таблоїди пишуть, що вами цікавиться клуб з топ-ліги. Правління нервує, а ваша репутація росте.', fx: (c) => { conf(c.state, -2); rep(c.state, 1); } },
     { id: 'pizza', w: 2, need: 'vet', text: (c) => `${c.n(c.vet)} пригостив усю команду піцою після тренування. Атмосфера в роздягальні — чудова.`, fx: (c) => { for (const q of c.sq) mor(q, 1.5); } },
     { id: 'lottery', w: 1, text: () => 'Фанат виграв у лотерею й купив 1000 квитків для дітей з інтернатів. Стадіон у сльозах.', fx: (c) => { fans(c.W, c.state, 4); money(c.W, c.state, k(c.W, c.state) * 0.2); } },
     { id: 'owner_new', w: 0.35, text: (c) => `Сенсація: клуб купив новий багатий власник! Він виділяє ${FM.market.fmtM(ownerGift(c))} на підсилення й чекає більшого.`,
@@ -42,7 +43,7 @@
         ['Помирити', 'Розмова втрьох.', (c) => { if (c.R.chance(0.7)) { mor(c.p, 3); mor(c.q, 3); return `${c.n(c.p)} і ${c.n(c.q)} потиснули руки.`; } mor(c.p, -3); mor(c.q, -3); return 'Розмова не допомогла: гравці досі не розмовляють.'; }],
         ['Не втручатися', 'Хай самі розберуться.', (c) => { for (const x of c.sq) mor(x, -1.5); return 'Конфлікт тліє, атмосфера в команді погіршилась.'; }]] },
     { id: 'charity', w: 2, ask: () => 'Фонд просить зіграти благодійний матч проти зірок шоу-бізнесу.',
-      opts: [['Погодитись', 'Фанати й репутація зростуть, гравці трохи втомляться.', (c) => { fans(c.W, c.state, 5); if (c.state.board) c.state.board.rep = Math.min(100, c.state.board.rep + 1); for (const x of c.sq.slice(0, 6)) x.fitness = Math.max(70, (x.fitness ?? 100) - 8); return 'Благодійний матч зібрав повний стадіон. Ваш воротар відбив пенальті від відомого співака.'; }],
+      opts: [['Погодитись', 'Фанати й репутація зростуть, гравці трохи втомляться.', (c) => { fans(c.W, c.state, 5); rep(c.state, 1); for (const x of c.sq.slice(0, 6)) x.fitness = Math.max(70, (x.fitness ?? 100) - 8); return 'Благодійний матч зібрав повний стадіон. Ваш воротар відбив пенальті від відомого співака.'; }],
         ['Відмовити', 'Без ризику втоми.', (c) => { fans(c.W, c.state, -2); return 'Фонд розчарований відмовою.'; }]] },
     { id: 'documentary', w: 1.5, ask: () => 'Стрімінговий сервіс хоче зняти документальний серіал про клуб: камери будуть усюди, навіть у роздягальні.',
       opts: [['Так', 'Гроші й слава, але не всім гравцям подобаються камери.', (c) => { money(c.W, c.state, k(c.W, c.state) * 3); fans(c.W, c.state, 3); for (const x of c.sq.filter((x) => ((x.h && x.h.pro) || 11) >= 14)) mor(x, -3); return `Зйомки почалися. Клуб отримав ${FM.market.fmtM(r2(k(c.W, c.state) * 3))}.`; }],

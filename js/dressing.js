@@ -103,7 +103,7 @@
   /** Новачок: співвітчизники в команді допомагають адаптуватися. */
   function onArrive(W, state, p) {
     const mates = W.squad(state.clubId).filter((x) => x !== p && (x.nat === p.nat || (LANG[p.nat] && LANG[x.nat] === LANG[p.nat])));
-    if (mates.length >= 2) { p.morale = clamp(FM.morale.get(p) + 6, 0, 100); return `${p.name} швидко освоюється: у команді ${mates.length} гравців, які говорять його мовою.`; }
+    if (mates.length >= 2) { p.morale = clamp(FM.morale.get(p) + 6, 0, 100); return `${p.name} швидко освоюється: у команді ${FM.count(mates.length, 'player')}, з якими він говорить однією мовою.`; }
     if (!mates.length && !LANG[p.nat]) { p.morale = clamp(FM.morale.get(p) - 4, 0, 100); return `${p.name} поки почувається самотньо: у команді немає жодного співвітчизника.`; }
     return null;
   }

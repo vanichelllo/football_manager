@@ -102,3 +102,39 @@ test('кінець контрактів: ШІ продовжує потрібн�
   assert.strictEqual(renewMe.club, state.clubId);
   assert.ok(res.renewed > 50 && res.expired.length > 20);
 });
+
+test('вільні агенти: зірки знаходять клуб, слабкі без клубу за сезон полишають футбол', () => {
+  const { W, state } = fresh();
+  require('../js/data/names.js'); require('../js/develop.js'); require('../js/board.js');
+  FM.board.initSeason(W, state);
+  const S = state.season, human = state.clubId;
+  const stars = [...W.players.values()].filter((p) => p.club && p.club !== human && (W.age(p) ?? 30) <= 29).sort((a, b) => b.ca - a.ca).filter((p, i) => i % 5 === 0).slice(0, 8);
+  for (const p of stars) { p.lastClub = p.club; W.move(p.id, null); p.free = true; }
+  for (let w = 0; w < 14; w++) { FM.market.weekly(W, state); S.week++; }
+  const still = stars.filter((p) => !p.club);
+  assert.ok(still.length <= 1, `без клубу лишилися: ${still.map((p) => p.name).join(', ')}`);
+  for (const p of stars) if (p.club) assert.ok(p.club !== human && W.clubLevel(p.club) >= p.ca - 45, `${p.name} ${p.ca} → ${W.clubLevel(p.club)}`);
+  // нікому не потрібні
+  const weak = [...W.players.values()].filter((p) => p.club && p.club !== human && p.ca < 90 && (W.age(p) ?? 24) >= 24 && (W.age(p) ?? 24) <= 30).slice(0, 40);
+  for (const p of weak) { p.lastClub = p.club; W.move(p.id, null); p.free = true; p.idle = 40; }
+  const rep = FM.dev.endSeason(W, state);
+  assert.ok(rep.left.length >= 25, `полишили футбол: ${rep.left.length}`);
+  assert.ok(rep.left.every((p) => p.retired && !rep.retired.includes(p)), 'це не «завершили кар’єру» зі списку ветеранів');
+});
+
+test('гроші ШІ: зарплатний фонд за доходом, доходи ліги наздоганяють зарплати', () => {
+  const { W, state } = fresh();
+  require('../js/data/names.js'); require('../js/develop.js'); require('../js/board.js');
+  FM.board.initSeason(W, state);
+  const c = club(W, 'Arsenal');
+  c.balance = c.income0 * 26;
+  const rich = FM.market.wageRoom(W, c);
+  c.balance = -c.income0 * 10;
+  assert.ok(FM.market.wageRoom(W, c) < rich, 'з боргами платять менше');
+  for (const x of W.squad(c.id)) x.wage = Math.round(x.wage * 1.5);
+  const inc = c.income0, w0 = FM.market.wageBill(W, c.id);
+  for (const x of W.squad(c.id)) x.contract = state.season.year + 1;
+  FM.market.endSeason(W, state);
+  assert.ok(c.income0 >= inc && c.income0 <= inc * 1.061);
+  assert.ok(FM.market.wageBill(W, c.id) < w0 * 0.85, 'нові контракти — за нинішньою ціною, а не за старою');
+});

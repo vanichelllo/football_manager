@@ -22,7 +22,7 @@
       ['Нам нічого втрачати — підемо вперед.', { team: 2, focus: 1.02 }],
       ['Будемо грати від оборони й чекати шансу.', { team: 0.5, focus: 1.01 }],
       ['Реалістично — нічия буде успіхом.', { team: -1.5, fans: -1 }]] },
-    { id: 'wins', when: (c) => c.ws >= 3, q: (c) => `${c.ws} перемоги поспіль. У чому секрет?`, a: () => [
+    { id: 'wins', when: (c) => c.ws >= 3, q: (c) => `${FM.count(c.ws, 'win')} поспіль. У чому секрет?`, a: () => [
       ['Гравці працюють як ніколи — усе заслуга їх.', { team: 2 }],
       ['Ми ще нічого не виграли, рано радіти.', { team: 0.5, conf: 0.5, focus: 1.01 }],
       ['Моя тактика працює, суперники не знають, що робити.', { team: -1, conf: 1, rep: 1 }]] },
@@ -142,7 +142,7 @@
     const pl = item.pid ? W.player(item.pid) : null;
     if (fx.p && pl) pl.morale = clamp((pl.morale ?? 60) + fx.p);
     if (fx.conf && state.board) state.board.conf = clamp(state.board.conf + fx.conf);
-    if (fx.rep && state.board) state.board.rep = clamp(state.board.rep + fx.rep);
+    if (fx.rep && FM.board) FM.board.addRep(state, fx.rep);
     if (fx.fans && FM.club) { const f = FM.club.fans(W, state.clubId); f.mood = clamp(f.mood + fx.fans); }
     if (fx.focus) state.pressFocus = { y: S.year, w: S.week, k: Math.max(state.pressFocus && state.pressFocus.y === S.year && state.pressFocus.w === S.week ? state.pressFocus.k : 1, fx.focus) };
     // гучні заяви: якщо наступний матч програно — критика в пресі (див. app.js)

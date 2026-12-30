@@ -77,10 +77,14 @@
 
   function badge(c, big) {
     const b = el('div.badge' + (big ? '.big' : ''), { title: clubName(c), 'aria-hidden': 'true' }, el('span', c.code));
-    b.style.setProperty('--c1', c.colors[0] || '#ccc');
-    b.style.setProperty('--c2', c.colors[1] || c.colors[0] || '#333');
+    const [c1, c2] = FM.kits.pair(c);
+    b.style.setProperty('--c1', c1);
+    b.style.setProperty('--c2', c2);
     return b;
   }
+
+  /** Портрет гравця у формі клубу. Малюнок умовний: справжньої зовнішності в базі немає. */
+  const faceEl = (p, cls = '') => el('img.face' + cls, { src: FM.portrait.src({ id: p.id, kit: FM.portrait.kit(W.club(p.club), p.roles[0] === 'GK') }), alt: '', width: 96, height: 96, decoding: 'async' });
 
   function starsEl(v, label) {
     const s = FM.stars(v);
@@ -135,8 +139,7 @@
   function applySkin(club) {
     const r = document.documentElement;
     r.dataset.skin = skin;
-    const c = (club && club.colors) || ['#2b5c8a', '#ffffff'];
-    const [a, b] = [c[0], c[1] || '#ffffff'];
+    const [a, b] = club ? FM.kits.pair(club) : ['#2b5c8a', '#ffffff'];
     r.style.setProperty('--club', a); r.style.setProperty('--club-2', b); r.style.setProperty('--club-fg', readableOn(a));
     // акцент на темному тлі: світліший з кольорів клубу, якщо він не надто темний; інакше — блакитний гри
     const hi = [a, b].filter((x) => lum(x) > 0.28 && lum(x) < 0.97).sort((x, y) => Math.abs(lum(x) - 0.6) - Math.abs(lum(y) - 0.6))[0] || (lum(a) >= 0.97 || lum(b) >= 0.97 ? '#e8edf2' : '#5fb0ff');
@@ -149,7 +152,7 @@
     applySkin(my);
     const item = (id, label, disabled) => el('button', {
       type: 'button', 'aria-current': active === id ? 'page' : null, disabled: disabled || null, onclick: () => { navOpen = false; go(id); },
-    }, disabled ? [label, el('span.soon', 'скоро')] : label);
+    }, [FM.icon(id), el('span.nav-t', label), disabled ? el('span.soon', 'скоро') : null]);
     return el('div.shell', [
       el('aside.side', [
         el('div.club-head', [badge(my), el('b', clubName(my))]),
@@ -165,7 +168,7 @@
           ];
           return [
             ...G.flatMap(([h, items]) => [el('small.nav-h', h), ...items.filter(Boolean).map(([id, label, main]) => { const b = item(id, label); if (!main && active !== id) b.classList.add('nav-more'); return b; })]),
-            el('button.nav-toggle', { type: 'button', 'aria-expanded': String(navOpen), onclick: () => { navOpen = !navOpen; render(); } }, navOpen ? 'Менше ▴' : 'Ще ▾'),
+            el('button.nav-toggle', { type: 'button', 'aria-expanded': String(navOpen), onclick: () => { navOpen = !navOpen; render(); } }, [FM.icon(navOpen ? 'close' : 'more'), el('span.nav-t', navOpen ? 'Менше' : 'Ще')]),
           ];
         })()),
         el('div.foot', [`Тренер: ${state.manager}`, el('br'), `Сезон ${seasonLabel()}`, el('br'), el('a.muted', { href: '#options', title: versionText() }, versionText(true))]),
@@ -437,7 +440,7 @@
     const mine = clubId === state.clubId, S = state.season;
     const posOrder = (p) => FM.ROLE_ORDER.indexOf(p.roles[0]) * 10 + (p.side === 'L' ? 0 : p.side === 'R' ? 2 : 1);
     const nameCell = (p) => {
-      const td = [nameOf(p)];
+      const td = [faceEl(p, '.sm'), nameOf(p)];
       td.push(...(p.captain ? [' ', el('span.muted', { title: 'Капітан' }, '(К)')] : []), ...(p.onLoanFrom ? [' ', el('span.soon', { title: 'В оренді з ' + p.onLoanFrom }, 'оренда')] : []),
         ...(banned(p.id) ? [' ', el('span.chip.bad', { title: 'Пропускає наступний матч' }, 'дискв.')] : []),
         ...(p.edited ? [' ', el('span.chip', { title: 'Дані змінено в редакторі' }, '✎')] : []),
@@ -483,7 +486,7 @@
   function screenSquad() {
     const c = W.club(state.clubId);
     return [
-      el('header', [el('h1', 'Склад'), el('span.muted', `${W.club(c.id).players.length} гравців · клік по заголовку — сортування`)]),
+      el('header', [el('h1', 'Склад'), el('span.muted', `${FM.count(W.club(c.id).players.length, 'player')} · клік по заголовку — сортування`)]),
       squadTable(c.id),
     ];
   }
@@ -492,18 +495,16 @@
   function screenPlayer(id) {
     const p = W.player(id);
     if (!p) return [el('p', 'Гравця не знайдено.')];
-    // гравець без клубу (вільний агент, завершив кар'єру) — показуємо останній клуб сірим
-    const c = W.club(p.club) || { ...(W.club(p.lastClub) || W.club(state.clubId)), id: null, colors: ['#9aa39e', '#5b6a61'] };
+    const c = W.club(p.club) || { ...(W.club(p.lastClub) || W.club(state.clubId)), id: null }; // без клубу (вільний агент, завершив кар'єру)
     const groups = FM.ATTR_GROUPS[p.roles[0] === 'GK' ? 'gk' : 'outfield'];
-    const shirt = el('div.shirt', p.number ?? '—');
-    shirt.style.background = c.colors[0]; shirt.style.color = readableOn(c.colors[0]);
     const mineP = p.club === state.clubId && !p.retired;
     const TABS = [['profile', 'Профіль'], ['stats', 'Статистика'], ['deal', mineP ? 'Контракт' : 'Трансфер'], ...(mineP && !(p.loan && p.loan.to === state.clubId) ? [['talk', 'Розмова']] : [])];
     if (!TABS.some(([k]) => k === playerTab)) playerTab = 'profile';
-    const sec = (k, ...kids) => (playerTab === k ? kids : []);
+    // вміст рахується лише для відкритої вкладки: розмова й контракт не мають сенсу для гравця без клубу
+    const sec = (k, make) => (playerTab === k ? [].concat(make()) : []);
     return [
       el('div.player-top', [
-        shirt,
+        el('div.face-big', { title: 'Малюнок умовний: справжньої зовнішності гравців у базі немає' }, [faceEl(p), p.number != null && c.id ? el('b', { 'aria-label': `Номер ${p.number}` }, p.number) : null]),
         el('div', { style: { minWidth: 0 } }, [
           el('h1', nameOf(p)),
           el('div.muted', [c.id ? el('a', { href: c.id === state.clubId ? '#squad' : '#club-' + c.id }, clubName(c)) : (p.retired ? 'завершив кар’єру' : p.virtual ? `грає на батьківщині (${FM.countries.name(p.nat)}) · згенерований гравець збірної` : 'вільний агент'), ` · ${FM.ROLE_NAME[p.roles[0]]} (${FM.positions(p)})`]),
@@ -515,18 +516,18 @@
         ]),
       ]),
       el('div.ptabs', { role: 'tablist' }, TABS.map(([k, l]) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(playerTab === k), onclick: () => { playerTab = k; render(); } }, l))),
-      ...sec('profile', el('div.panel.pcard', [
+      ...sec('profile', () => el('div.panel.pcard', [
         el('div.pcard-top', [radarSvg(p), playerCard(p), el('div.pcard-pos', [posMap(p), el('small.muted', 'Зелене — рідна позиція, жовте — може грати, бліде — освоює.')])]),
         el('h3', { style: { marginTop: '1rem' } }, ['Атрибути', el('small.muted', ` · підсвічено ключові для позиції «${FM.roleLabel(p.roles[0], p.side)}»`)]),
         el('div.attrs.attrs-full', ATTR_BLOCKS(p)),
         known(p) ? null : el('p.note', 'Гравця не розвідано: атрибути приблизні. Відправте скаута, щоб дізнатися точно.')])),
-      ...sec('profile', el('div.grid', [
+      ...sec('profile', () => el('div.grid', [
         el('div.panel', [el('h3', 'Особисте'), el('dl.facts', [
           el('dt', 'Дата народження'), el('dd', p.born ? [`${fmt.date(p.born)} (${W.age(p)} р.)`, genMark(p, 'born')] : '—'),
           el('dt', 'Країна'), el('dd', [FM.countries.name(p.nat), genMark(p, 'nat')]),
           el('dt', 'Зріст'), el('dd', p.height ? [`${p.height} см`, genMark(p, 'height')] : '—'),
-          el('dt', 'Збірна'), el('dd', p.caps ? `${p.caps} матчів, ${p.intlGoals || 0} голів` : 'не грав'),
-          el('dt', 'Кар’єра в лігах'), el('dd', p.leagueApps != null ? `${p.leagueApps} матчів, ${p.leagueGoals || 0} голів` : '—'),
+          el('dt', 'Збірна'), el('dd', p.caps ? `${FM.count(p.caps, 'match')}, ${FM.count(p.intlGoals || 0, 'goal')}` : 'не грав'),
+          el('dt', 'Кар’єра в лігах'), el('dd', p.leagueApps != null ? `${FM.count(p.leagueApps, 'match')}, ${FM.count(p.leagueGoals || 0, 'goal')}` : '—'),
           ...(p.onLoanFrom ? [el('dt', 'Оренда'), el('dd', 'з клубу ' + p.onLoanFrom)] : []),
         ])]),
         el('div.panel', [el('h3', 'Оцінка'), el('dl.facts', [
@@ -546,16 +547,16 @@
           ...(() => {
             const st = pstat(p.id);
             if (!st) return [el('dt', 'Сезон'), el('dd', 'ще не грав')];
-            return [el('dt', 'Сезон'), el('dd', `${st[0]} матчів, ${st[1]} голів, ${st[2]} передач`),
+            return [el('dt', 'Сезон'), el('dd', `${FM.count(st[0], 'match')}, ${FM.count(st[1], 'goal')}, ${FM.count(st[2], 'assist')}`),
               el('dt', 'Середня оцінка'), el('dd', (st[3] / st[0] / 10).toFixed(2).replace('.', ',')),
               el('dt', 'Картки'), el('dd', `${st[4]} жовтих, ${st[5]} червоних` + (banned(p.id) ? ' · пропускає наступний матч' : ''))];
           })(),
         ]), p.wiki ? el('p.note', ['Факти: ', el('a', { href: 'https://en.wikipedia.org/wiki/' + encodeURIComponent(p.wiki.replace(/ /g, '_')), target: '_blank', rel: 'noopener' }, 'Wikipedia')]) : null]),
       ])),
-      ...sec('profile', playerExtras(p)),
-      ...sec('stats', awardsLine(p), devChart(p), seasonStatsPanel(p)),
-      ...sec('deal', !p.retired && p.club !== state.clubId && !p.virtual ? scoutPanel(p) : null, p.retired ? el('p.muted', 'Гравець завершив кар’єру.') : p.club === state.clubId ? myPlayerPanel(p) : transferPanel(p)),
-      ...sec('talk', talkPanel(p)),
+      ...sec('profile', () => playerExtras(p)),
+      ...sec('stats', () => [awardsLine(p), devChart(p), seasonStatsPanel(p)]),
+      ...sec('deal', () => [!p.retired && p.club !== state.clubId && !p.virtual ? scoutPanel(p) : null, p.retired ? el('p.muted', 'Гравець завершив кар’єру.') : p.club === state.clubId ? myPlayerPanel(p) : transferPanel(p)]),
+      ...sec('talk', () => talkPanel(p)),
     ];
   }
   let playerTab = 'profile';
@@ -1035,7 +1036,7 @@
     const mood = conf >= 75 ? 'Правління задоволене вашою роботою.' : conf >= 50 ? 'Правління спокійне.' : conf >= 30 ? 'Правління занепокоєне.' : 'Правління на межі: ще кілька поразок — і вас звільнять.';
     const offers = state.jobOffers || [];
     return [
-      el('header', [el('h1', 'Правління'), el('span.muted', `${state.manager} · репутація ${b.rep} з 100`)]),
+      el('header', [el('h1', 'Правління'), el('span.muted', `${state.manager} · репутація ${Math.round(b.rep)} з 100`)]),
       expectCard(),
       el('div.grid', [
         el('div.panel', [el('h3', 'Очікування на сезон'),
@@ -1224,7 +1225,7 @@
     if (!sk) return screenOverview();
     return [
       el('header', [el('h1', 'Вас звільнено')]),
-      el('div.panel', [el('p', sk.reason), el('p', `${clubName(W.club(state.clubId))} шукає нового тренера. Ваша репутація: ${state.board.rep} з 100.`)]),
+      el('div.panel', [el('p', sk.reason), el('p', `${clubName(W.club(state.clubId))} шукає нового тренера. Ваша репутація: ${Math.round(state.board.rep)} з 100.`)]),
       el('div.panel', [el('h3', 'Пропозиції роботи'), sk.offers.length ? offerList(sk.offers, (id) => {
         FM.board.takeJob(W, state, id); state.sacked = null; state.jobOffers = []; pre = null; tableLeague = null; saveGame(); go('overview');
       }) : el('p.muted', 'Поки ніхто не телефонує.')]),
@@ -1289,7 +1290,7 @@
         { k: 'act', label: '', cell: (r) => el('span.offer-btns', [shortlistBtn(W.player(r.pid)), el('button.btn', { type: 'button', onclick: (e) => { e.stopPropagation(); FM.scouting.dismiss(state, r.id); saveGame(); render(); } }, 'Відхилити')]) },
       ],
     }) : el('p.muted', 'Поки немає. Дайте скауту завдання «Пошук гравців» — він надсилатиме рекомендації щотижня.'),
-    el('p.note', `Рекомендація лишається ${FM.scouting.KEEP} тижнів. Гравець, якого бачив скаут, оцінюється точно.`)]);
+    el('p.note', `Рекомендація лишається ${FM.count(FM.scouting.KEEP, 'week')}. Гравець, якого бачив скаут, оцінюється точно.`)]);
   }
 
   function scoutsPanel() {
@@ -1541,7 +1542,7 @@
         el('button.btn', { type: 'button', onclick: () => { if (inU21) Y.promote(state, p.id); else Y.toU21(W, state, p.id); saveGame(); render(); } }, inU21 ? 'До основи' : 'У U-21')])]);
     const w = res.filter((r) => r.score[0] > r.score[1]).length, d = res.filter((r) => r.score[0] === r.score[1]).length;
     return [
-      el('header', [el('h1', 'Молодіжна команда U-21'), el('span.muted', `${sq.length} гравців · сезон: ${w} В, ${d} Н, ${res.length - w - d} П`)]),
+      el('header', [el('h1', 'Молодіжна команда U-21'), el('span.muted', `${FM.count(sq.length, 'player')} · сезон: ${w} В, ${d} Н, ${res.length - w - d} П`)]),
       el('p.note', 'Гравці до 21 року в U-21 щотижня грають у молодіжній лізі й ростуть майже як гравці основи (на лаві — повільніше). До заявки першої команди вони не потрапляють, доки не підвищите. Вихованці академії після сезону одразу йдуть сюди. Для матчів потрібно щонайменше 7 гравців.'),
       el('div.grid', [
         el('div.panel', [el('h3', 'Склад U-21'), sq.length ? el('ul.plist', sq.sort((a, b) => b.pa - a.pa).map((p) => row(p, true))) : el('p.muted', 'Порожньо.')]),
@@ -2400,10 +2401,12 @@
     return def;
   })();
   const saveBc = () => { try { localStorage.setItem(BC_KEY, JSON.stringify(bc)); } catch (_) { /* приватне вікно */ } };
+  /** Хвилина події: «45+2′»; у серії пенальті — просто «Пен.». */
+  const minText = (e) => (String(e.min).startsWith('Пен') ? 'Пен.' : e.min + '′');
   /** Чи є подія моментом для рівня показу. */
   function isHighlight(e, lvl) {
     if (lvl === 'all') return true;
-    const big = e.type === 'goal' || e.type === 'red' || e.type === 'penalty' || (e.hl && (e.hl.out === 'goal' || e.hl.out === 'post' || e.hl.out === 'pen' || e.hl.xg >= 0.2));
+    const big = e.type === 'goal' || e.type === 'red' || e.type === 'penalty' || !!e.so || (e.hl && (e.hl.out === 'goal' || e.hl.out === 'post' || e.hl.out === 'pen' || e.hl.xg >= 0.2));
     if (lvl === 'key') return big;
     const ext = big || !!e.hl || e.type === 'chance' || e.type === 'miss' || e.type === 'yellow' || e.type === 'injury';
     if (lvl === 'ext') return ext;
@@ -2411,12 +2414,12 @@
   }
   /** Відрізки хвилини (індекси кадрів), які показуються як моменти: передісторія атаки + удар. */
   function hlWindows(events, n, dt, lvl) {
-    if (lvl === 'all') return [[0, n]];
+    if (lvl === 'all' || events.some((e) => e.so)) return [[0, n]]; // удар серії пенальті — увесь
     const pre = lvl === 'key' ? 10 : lvl === 'ext' ? 12 : 16, post = lvl === 'full' ? 5 : 4;
     const w = [];
     for (const e of events) {
       if (e.sec == null || !isHighlight(e, lvl)) continue;
-      const a = Math.max(0, Math.floor((e.sec - pre) / dt)), b = Math.min(n, Math.ceil((e.sec + post) / dt));
+      const a = Math.max(0, Math.floor((e.sec - pre) / dt)), b = Math.min(n, Math.ceil((e.sec + (e.type === 'goal' ? 9 : post)) / dt)); // після голу — ще й святкування
       if (w.length && a <= w[w.length - 1][1]) w[w.length - 1][1] = Math.max(w[w.length - 1][1], b); else w.push([a, b]);
     }
     return w;
@@ -2694,7 +2697,7 @@
         { k: 'bl', label: 'Блок/сейв', v: (r) => (r.role === 'GK' ? r.st.saves : r.st.blocks), cell: (r) => (r.role === 'GK' ? r.st.saves : r.st.blocks || ''), num: true },
       ],
     });
-    const keyPanel = el('div.panel', [el('h3', 'Ключові моменти'), keyEv.length ? el('ol.feed.compact', keyEv.map((e) => el('li.ev-' + e.type, [el('b', e.min + '′ '), e.text]))) : el('p.muted', 'Без яскравих моментів.'),
+    const keyPanel = el('div.panel', [el('h3', 'Ключові моменти'), keyEv.length ? el('ol.feed.compact', keyEv.map((e) => el('li.ev-' + e.type, [el('b', minText(e) + ' '), e.text]))) : el('p.muted', 'Без яскравих моментів.'),
       el('dl.facts', [el('dt', 'Передачі (точність)'), el('dd', `${m.stats[0].passes} (${m.stats[0].passPct}%) — ${m.stats[1].passes} (${m.stats[1].passPct}%)`),
         el('dt', 'Відбори'), el('dd', `${m.stats[0].tackles} — ${m.stats[1].tackles}`)])]);
     // аналітика — згорнута: головне (моменти й оцінки) видно одразу, графіки — для тих, хто хоче розібрати матч
@@ -2795,7 +2798,7 @@
     const TABS = [['overview', 'Огляд'], ['pitch', 'Поле'], ['tactics', 'Тактика'], ['stats', 'Статистика'], ['analysis', 'Аналіз']].filter(([k]) => k !== 'tactics' || hasCtl);
     let tab = hasCtl ? 'tactics' : 'pitch', autoTab = hasCtl;
     const tabsEl = el('div.bc-tabs', { role: 'tablist', 'aria-label': 'Розділи трансляції' });
-    const panes = {};
+    const panes = {}, bcEl = el('div.bc');
     function drawTabs() { tabsEl.replaceChildren(...TABS.map(([k, l]) => el('button', { type: 'button', role: 'tab', 'aria-selected': String(tab === k), onclick: () => { autoTab = false; setTab(k); } }, l))); }
     /** Тактика під час гри: відкрили вкладку — пауза (налаштовується), повернулися — гра триває. */
     function tacticsPause(t) {
@@ -2805,25 +2808,27 @@
     }
     function setTab(t) {
       tacticsPause(t);
-      tab = t;
+      tab = t; bcEl.dataset.tab = t;
       for (const [k, pn] of Object.entries(panes)) pn.hidden = k !== t;
       drawTabs();
       if (t === 'analysis') drawAnalysis(true);
-      if (t === 'stats') drawPlayers();
+      if (t === 'stats') { statsBox2.replaceChildren(compareBars(statRows())); drawPlayers(); }
     }
     const splitEl = el('div.bc-split');
     function drawSplit() { splitEl.replaceChildren(...[[false, 'Повний'], [true, 'Поділений']].map(([v, l]) => el('button', { type: 'button', 'aria-pressed': String(!!bc.split === v), onclick: () => { bc.split = v; saveBc(); drawLayout(); drawSplit(); } }, l))); }
-    const lum2 = (hex) => { const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return 0.5; const n = parseInt(m[1], 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; };
-    const teamBar = (k) => { const c = k === 0 ? hs.club : as.club, b = el('div.bc-teambar' + (k ? '.away' : ''), [badge(c), el('b', clubName(c))]); b.style.setProperty('--tc', kit[k][0]); b.style.setProperty('--tt', lum2(kit[k][0]) > 0.6 ? '#111' : '#fff'); return b; };
-    let curScore = [0, 0];
+    const inkOn = (hex) => (FM.kits.lum(hex) > 0.6 ? '#111' : '#fff'); // колір тексту на кольорі форми
+    const teamBar = (k) => { const c = k === 0 ? hs.club : as.club, b = el('div.bc-teambar' + (k ? '.away' : ''), [badge(c), el('b', clubName(c))]); b.style.setProperty('--tc', kit[k][0]); b.style.setProperty('--tt', inkOn(kit[k][0])); return b; };
+    let curScore = [0, 0], curSo = null; // рахунок гри й серії пенальті
     // бічна панель (поділений екран)
     const bodyEl = el('div.bc-body'), sideEl = el('aside.bc-side'), sideStats = el('div'), statsBox2 = el('div'), playersBox = el('div.grid'), analysisBox = el('div.panel');
     function drawLayout() { bodyEl.classList.toggle('split', !!bc.split); bodyEl.classList.toggle('side-left', bc.side === 'left'); sideEl.hidden = !bc.split; drawSide(); }
     const sideOpts = () => BC_SIDE.filter(([k]) => (k !== 'table' || (extra && extra.fixture && extra.fixture.l && state)) && (k !== 'others' || ticker) && (k !== 'squad' || hasCtl));
+    let sideCur = null; // що на бічній панелі зараз (вибраної може не бути: таблиця — лише в лізі)
     function drawSide() {
       if (!bc.split) return;
       const o = sideOpts();
-      const cur = o.some(([k]) => k === bc.panel) ? bc.panel : o[0][0];
+      const cur = (sideCur = o.some(([k]) => k === bc.panel) ? bc.panel : o[0][0]);
+      if (cur === 'stats') sideStats.replaceChildren(compareBars(statRows()));
       const body = cur === 'table' ? liveTable() : cur === 'stats' ? sideStats : cur === 'squad' ? squadBox() : cur === 'others' ? ticker.box : sideFeed();
       sideEl.replaceChildren(el('div.bc-side-head', [el('select', { 'aria-label': 'Що показувати на бічній панелі', onchange: (e) => { bc.panel = e.target.value; saveBc(); drawSide(); } },
         o.map(([k, l]) => el('option', { value: k, selected: cur === k || null }, l)))]), el('div.bc-side-body', [body]));
@@ -2869,13 +2874,19 @@
       return el('table.bc-table', [el('thead', el('tr', [el('th', '#'), el('th', 'Команда'), el('th.num', 'І'), el('th.num', 'РМ'), el('th.num', 'О')])),
         el('tbody', rows.map((r, i) => el('tr' + (r.live ? '.live' : ''), [el('td', String(i + 1)), el('td', clubName(W.club(r.id))), el('td.num', String(r.p)), el('td.num', (r.gd > 0 ? '+' : '') + r.gd), el('td.num', el('b', String(r.pts)))])))]);
     }
+    /** Рядки статистики наживо: однакові на вкладці, в огляді й на бічній панелі. */
+    function statRows() {
+      const s = M.liveStats(), pc = (v) => v + '%', f2 = (v) => String(v).replace('.', ',');
+      return [['Володіння', s[0].poss, s[1].poss, pc], ['Удари', s[0].shots, s[1].shots], ['У площину', s[0].onTarget, s[1].onTarget], ['xG', s[0].xg, s[1].xg, f2],
+        ...(M.sim ? [['Фоли', s[0].fouls || 0, s[1].fouls || 0], ['Кутові', s[0].corners || 0, s[1].corners || 0]] : [])];
+    }
     const condCell = (x) => el('span.bc-cond' + (x.cond < 65 ? '.lo' : x.cond < 80 ? '.mid' : ''), Math.round(x.cond) + '%');
     function squadBox() {
       const t = M.sides[myK];
       return el('table.bc-table', [el('thead', el('tr', [el('th', 'Поз.'), el('th', 'Гравець'), el('th.num', 'Свіжість')])),
         el('tbody', t.onPitch.filter((x) => !x.out).map((x) => el('tr', [el('td', ROLE_SHORT(x.slot)), el('td', [shortName(x.p), x.yellow ? el('span.bc-yc', { title: 'Жовта картка' }) : null]), el('td.num', condCell(x))])))]);
     }
-    function sideFeed() { return el('ol.bc-sfeed', M.events.slice(0, shown).filter((e) => e.text && e.type !== 'info').slice(-14).reverse().map((e) => el('li', [el('b', e.min + '′ '), e.text]))); }
+    function sideFeed() { return el('ol.bc-sfeed', M.events.slice(0, shown).filter((e) => e.text && e.type !== 'info').slice(-14).reverse().map((e) => el('li', [el('b', minText(e) + ' '), e.text]))); }
     function drawPlayers() {
       if (tab !== 'stats') return;
       playersBox.replaceChildren(...[0, 1].map((k) => el('div.panel', [el('h3', clubName(k === 0 ? hs.club : as.club)), el('table.bc-table', [el('thead', el('tr', [el('th', 'Поз.'), el('th', 'Гравець'), el('th.num', 'Свіжість')])),
@@ -2915,7 +2926,7 @@
       const st = M.liveStats();
       possEl.replaceChildren(el('span.muted', 'Володіння'), el('div.bc-poss-bar', [el('i', { style: { width: st[0].poss + '%', background: kit[0][0] } }), el('i', { style: { width: st[1].poss + '%', background: kit[1][0] } })]), el('b', `${st[0].poss}% : ${st[1].poss}%`));
       const last = [...seen].reverse().find((e) => e.text && e.type !== 'info');
-      commEl.textContent = last ? `${last.min}′  ${last.text}` : 'Команди виходять на поле.';
+      commEl.textContent = last ? `${minText(last)}  ${last.text}` : 'Команди виходять на поле.';
       commEl.style.borderLeftColor = last && last.team != null ? kit[last.team][0] : 'transparent';
     }
     // між моментами: коротка інформація про матч поверх поля
@@ -2931,7 +2942,6 @@
     // міні-поле: м'яч біля воріт того, хто атакує (господарі атакують праворуч)
     const ball = el('i.ball');
     const SIMV = !!M.sim; // детальний рушій: на полі справжні позиції гравців
-    const holderEl = el('div.mp-holder.muted');
     const hlBar = el('div.hl-bar', { 'aria-live': 'assertive', hidden: true });
     let hlTimers = [];
     /** Виділити момент: смуга «Небезпечна атака» → результат; м'яч летить до місця удару. */
@@ -2942,8 +2952,8 @@
       const atk = k === 0 ? 1 : -1;
       const sx = k === 0 ? e.hl.x : 100 - e.hl.x, sy = (k === 0 ? e.hl.y : 100 - e.hl.y);
       hlBar.hidden = false; hlBar.className = 'hl-bar hl-attack';
-      hlBar.style.borderLeftColor = team.colors[0];
-      hlBar.replaceChildren(el('b', `⚡ ${e.hl.out === 'pen' || e.hl.kind === 'pen' ? 'Пенальті' : 'Небезпечна атака'} — ${clubName(team)}`), el('span.muted', ` ${e.min}′`));
+      hlBar.style.borderLeftColor = FM.kits.pair(team)[0];
+      hlBar.replaceChildren(el('b', [FM.icon('bolt'), ` ${e.hl.out === 'pen' || e.hl.kind === 'pen' ? 'Пенальті' : 'Небезпечна атака'} — ${clubName(team)}`]), el('span.muted', ` ${e.min}′`));
       if (!SIMV) {
         moveBall(50 + atk * 18, 50 + (sy - 50) * 0.4);
         hlTimers.push(setTimeout(() => moveBall(Math.max(4, Math.min(96, sx)), Math.max(8, Math.min(92, sy))), 450));
@@ -2952,7 +2962,10 @@
         const out = e.hl.out;
         hlBar.className = 'hl-bar ' + (out === 'goal' ? (ours ? 'hl-goal' : 'hl-goal-against') : 'hl-' + out);
         hlBar.replaceChildren(el('b', e.hl.og ? 'Автогол!' : e.hl.special === 'gk' ? '🧤 ГОЛ ВОРОТАРЯ!' : e.hl.special ? '🚀 ГОЛ-ШЕДЕВР!' : HL_OUT[out] || 'Момент'), el('span.muted', ` ${clubName(team)} · ${e.min}′${e.hl.xg != null ? ` · xG ${String(e.hl.xg).replace('.', ',')}` : ''}`));
-        if (out === 'goal') { if (!SIMV) { moveBall(k === 0 ? 98 : 2, 50); lastGoal = trail.slice(-6); } hlBar.append(' ', el('button.btn.tiny-btn', { type: 'button', onclick: () => replay() }, '▶ Повтор')); if (bc.replays !== 'off') setTimeout(() => replay(), 900); }
+        if (out === 'goal') {
+          if (!SIMV) { moveBall(k === 0 ? 98 : 2, 50); lastGoal = trail.slice(-6); if (bc.replays !== 'off') setTimeout(() => replay(), 900); }
+          if (bc.replays === 'off') hlBar.append(' ', el('button.btn.tiny-btn', { type: 'button', onclick: () => replay() }, [FM.icon('replay'), ' Повтор']));
+        }
         else if (SIMV) { /* м'яч показує сам рушій */ }
         else if (out === 'wide') moveBall(k === 0 ? 99 : 1, sy < 50 ? 30 : 70);
         else if (out === 'post') moveBall(k === 0 ? 97 : 3, 44);
@@ -2963,16 +2976,18 @@
     const dots = el('div.mp-dots');
     const replayTag = el('span.mp-replay', { hidden: true }, 'ПОВТОР');
     const miniPitch = el('div.mini-pitch.pitch2d' + (SIMV ? '.sim' : ''), { 'aria-hidden': 'true' }, [el('span.mp-half'), el('span.mp-circle'), el('span.mp-box.l'), el('span.mp-box.r'),
-      el('span.mp-six.l'), el('span.mp-six.r'), el('span.mp-goal.l'), el('span.mp-goal.r'), dots, ball, replayTag]);
+      el('span.mp-six.l'), el('span.mp-six.r'), el('span.mp-goal.l'), el('span.mp-goal.r'), dots, ball]);
     const dotEls = new Map();
-    // форма команд на полі: якщо кольори схожі — гості в запасній (другий колір клубу або помаранчева)
-    const kit = (() => {
-      const rgb = (h) => { h = String(h || '').replace('#', ''); if (h.length === 3) h = h.split('').map((c) => c + c).join(''); const n = parseInt(h, 16); return Number.isNaN(n) ? null : [n >> 16, (n >> 8) & 255, n & 255]; };
-      const far = (a, b) => { const x = rgb(a), y = rgb(b); return !x || !y || Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]) > 120; };
-      const h = hs.club.colors || ['#ffffff', '#000000'], a = as.club.colors || ['#222222', '#ffffff'];
-      const hb = h[1] || '#000', away = far(h[0], a[0]) ? [a[0], a[1] || '#000'] : far(h[0], a[1]) && a[1] ? [a[1], a[0]] : ['#f07a2a', '#222'];
-      return [[h[0], hb], away];
-    })();
+    const kits = FM.kits.match(hs.club, as.club); // повна форма (js/data/kits.js): гості перевдягаються, якщо кольори схожі
+    const gkKits = FM.kits.keepers(kits), kit = kits.map((k) => [k.shirt, k.second]);
+    // номери на футболках: як у базі; після трансферів двоє можуть мати однаковий — тоді другий бере вільний
+    const nums = new Map();
+    for (const t of M.sides) {
+      const all = [...t.onPitch.map((x) => x.p), ...(t.bench || [])], used = new Set();
+      for (const p of all) if (p.number != null && !used.has(p.number)) { used.add(p.number); nums.set(p.id, p.number); }
+      for (const p of all) if (!nums.has(p.id)) { let n = 12; while (used.has(n)) n++; used.add(n); nums.set(p.id, n); }
+    }
+    const kick = FM.cal.kickoff(state ? todayDate().toISOString() : '2026-09-19', `${hs.club.id}-${as.club.id}`); // час початку: увечері — прожектори
     let possK = 0, carrier = null, hlActive = false, replaying = false;
     const trail = []; let lastGoal = null;
     const R2 = FM.rng(`2d-${Date.now()}`);
@@ -2990,25 +3005,31 @@
         return { x: Math.max(2, Math.min(98, px)), y: Math.max(5, Math.min(95, py)), p: x.p, gk: x.slot.role === 'GK' };
       });
     }
+    /** Кружечок гравця: колір форми, номер; прізвище з'являється, коли в нього м'яч. */
+    function dotFor(p, k, gk) {
+      const u = gk ? gkKits[k] : kits[k], d = el('i.dot2', { title: p ? nameOf(p) : '', 'data-n': p ? shortName(p) : '' }, p && nums.has(p.id) ? String(nums.get(p.id)) : '');
+      Object.assign(d.style, { background: u.shirt, borderColor: FM.kits.diff(u.shirt, u.second) > 30 ? u.second : inkOn(u.shirt), color: inkOn(u.shirt) });
+      return d;
+    }
     function drawDots() {
       const seen = new Set();
       [0, 1].forEach((k) => {
-        const pos = teamPos(k), c = k === 0 ? hs.club : as.club;
+        const pos = teamPos(k);
         // захисники без м'яча: двоє найближчих пресингують
         if (possK !== k) pos.filter((q) => !q.gk).sort((a, b) => Math.hypot(a.x - ballX, a.y - ballY) - Math.hypot(b.x - ballX, b.y - ballY)).slice(0, 2)
           .forEach((q) => { q.x += (ballX - q.x) * 0.55; q.y += (ballY - q.y) * 0.55; });
         for (const q of pos) {
           let d = dotEls.get(q.p.id);
-          if (!d) { d = el('i.dot2', { title: nameOf(q.p) }); d.style.background = kit[k][0]; d.style.borderColor = kit[k][1]; void c; dotEls.set(q.p.id, d); dots.append(d); }
+          if (!d) { d = dotFor(q.p, k, q.gk); dotEls.set(q.p.id, d); dots.append(d); }
           d.classList.toggle('has-ball', q.p.id === carrier);
-          d.style.left = q.x + '%'; d.style.top = q.y + '%';
+          d.style.left = q.x + '%'; d.style.top = q.y + '%'; d.classList.toggle('low', q.y > 82);
           seen.add(q.p.id);
         }
       });
       for (const [id, d] of dotEls) if (!seen.has(id)) { d.remove(); dotEls.delete(id); }
     }
     let ballX = 50, ballY = 50, bt = 0;
-    const moveBall = (x, y) => { ballX = x; ballY = y; ball.style.left = x + '%'; ball.style.top = y + '%'; if (!replaying) { trail.push([x, y]); if (trail.length > 10) trail.shift(); } };
+    const moveBall = (x, y) => { ballX = x; ballY = y; ball.classList.toggle('held', carrier != null); ball.style.left = x + '%'; ball.style.top = y + '%'; if (!replaying) { trail.push([x, y]); if (trail.length > 10) trail.shift(); } };
     /** Хід 2D-гри: передача партнерові вперед або втрата м'яча (за володінням у матчі). */
     function play2d() {
       if (hlActive || replaying || finished) return;
@@ -3026,25 +3047,22 @@
       moveBall(tx, t.y);
       drawDots();
     }
-    /** Кадр детального рушія: позиції всіх гравців і м'яча (у відсотках поля). */
-    const shirt = new Map();
     // ---- 3D-вид (js/view3d.js): ті самі кадри в перспективі; перемикач 2D/3D і камери ----
     const VIEW_KEY = 'golovnyi-trener:view';
     const can3d = SIMV && FM.view3d && FM.view3d.supported();
     let mode3 = can3d && (() => { try { return localStorage.getItem(VIEW_KEY) !== '2d'; } catch (_) { return true; } })();
     let v3 = null, cam3 = (() => { try { const c = localStorage.getItem(VIEW_KEY + ':cam'); return FM.view3d && FM.view3d.CAMERAS.some(([k]) => k === c) ? c : 'director'; } catch (_) { return 'director'; } })();
     const v3wrap = el('div.v3d-wrap', { hidden: true });
-    // накладки трансляції: табло, стрічка подій (голи, вилучення), рядок коментаря
+    // накладки поверх картинки (2D і 3D): табло, стрічка подій (голи, вилучення), рядок коментаря, підпис автора голу
     const ov3 = { score: el('div.v3o-score', { 'aria-hidden': 'true' }), line: el('div.v3o-line', { 'aria-hidden': 'true' }), tick: el('div.v3o-ticker', { 'aria-hidden': 'true' }) };
-    v3wrap.append(ov3.score, ov3.line, ov3.tick);
-    const teamTag = (k) => { const c = k === 0 ? hs.club : as.club, t = el('span.v3o-team', c.code || clubName(c).slice(0, 3).toUpperCase()); t.style.background = kit[k][0]; t.style.color = hexLum(kit[k][0]) > 0.6 ? '#111' : '#fff'; return t; };
-    const hexLum = (hex) => { const m = /^#?([0-9a-f]{6})$/i.exec(hex || ''); if (!m) return 0.5; const n = parseInt(m[1], 16); return (0.299 * (n >> 16) + 0.587 * ((n >> 8) & 255) + 0.114 * (n & 255)) / 255; };
-    function draw3dOverlay() {
-      if (!mode3) return;
+    const capEl = el('div.bc-cap', { hidden: true });
+    const teamTag = (k) => { const c = k === 0 ? hs.club : as.club, t = el('span.v3o-team', c.code || clubName(c).slice(0, 3).toUpperCase()); t.style.background = kit[k][0]; t.style.color = inkOn(kit[k][0]); return t; };
+    function drawOverlay() {
+      if (!stage) return; // на звичайному екрані табло й коментар — навколо картинки
       ov3.score.replaceChildren(teamTag(0), el('b', scoreEl.textContent), teamTag(1), el('span.v3o-clock', clock.textContent));
       const seen = M.events.slice(0, shown);
       const last = [...seen].reverse().find((e) => e.text && e.type !== 'info');
-      ov3.tick.textContent = last ? `${last.min}′  ${last.text}` : '';
+      put(ov3.tick, last ? el('span', `${minText(last)}  ${last.text}`) : null);
       ov3.tick.hidden = !last;
       const span = seen.some((e) => typeof e.min === 'number' && e.min > 95) ? 122 : 95;
       const now = typeof M.minuteNum === 'number' ? M.minuteNum : 0;
@@ -3056,7 +3074,7 @@
     const info3 = (id) => {
       for (const k of [0, 1]) {
         const x = M.sides[k].onPitch.find((y) => y.p.id === id);
-        if (x) return { k, num: x.p.number ?? ROLE_SHORT(x.slot), gk: x.slot.role === 'GK' };
+        if (x) return { k, num: nums.get(id) ?? '', gk: x.slot.role === 'GK' };
       }
       return { k: 0, num: '', gk: false };
     };
@@ -3073,17 +3091,19 @@
     const Q3_KEY = 'golovnyi-trener:q3d', RC_KEY = 'golovnyi-trener:rcam';
     const q3d = () => { try { return localStorage.getItem(Q3_KEY) || 'auto'; } catch (_) { return 'auto'; } };
     const rcam3 = () => { try { return localStorage.getItem(RC_KEY) || 'director'; } catch (_) { return 'director'; } };
-    function ensure3d() { if (!v3 && can3d) { try { v3 = FM.view3d.create(v3wrap, { kit, info: info3, name: name3, sponsor: state && myK != null ? FM.finance.shirtName(state) : null, ...stadium3(), camera: cam3, quality: q3d() }); v3.setReplayCamera(rcam3()); } catch (err) { console.warn('3D недоступне', err); mode3 = false; } } }
+    function ensure3d() { if (!v3 && can3d) { try { v3 = FM.view3d.create(v3wrap, { kits, keepers: gkKits, referee: FM.kits.referee(kits), info: info3, name: name3, sponsor: state && myK === 0 ? FM.finance.shirtName(state) : null, ...stadium3(), night: kick.night, camera: cam3, quality: q3d() }); v3.setReplayCamera(rcam3()); } catch (err) { console.warn('3D недоступне', err); mode3 = false; } } }
     const viewBar = el('div.view-bar');
+    /** 2D або 3D: вибір запам'ятовується. */
+    function setMode(v) {
+      mode3 = v === '3d'; try { localStorage.setItem(VIEW_KEY, v); } catch (_) { /* приватне вікно */ }
+      if (mode3) ensure3d();
+      drawViewBar(); if (frames.length) drawFrame(frames[Math.min(frames.length - 1, fIdx)]);
+    }
     function drawViewBar() {
       if (!can3d) return viewBar.replaceChildren();
       miniPitch.hidden = mode3; v3wrap.hidden = !mode3;
-      viewBar.replaceChildren(
-        el('div.tabs.view-mode', [['2d', '2D'], ['3d', '3D']].map(([v, l]) => el('button', { type: 'button', 'aria-pressed': String((v === '3d') === mode3), onclick: () => {
-          mode3 = v === '3d'; try { localStorage.setItem(VIEW_KEY, v); } catch (_) { /* приватне вікно */ }
-          if (mode3) ensure3d();
-          drawViewBar(); if (frames.length) drawFrame(frames[Math.min(frames.length - 1, fIdx)]);
-        } }, l))),
+      put(viewBar,
+        el('div.tabs.view-mode', [['2d', '2D'], ['3d', '3D']].map(([v, l]) => el('button', { type: 'button', 'aria-pressed': String((v === '3d') === mode3), onclick: () => setMode(v) }, l))),
         mode3 ? el('div.tabs.view-cam', FM.view3d.CAMERAS.map(([v, l]) => el('button', { type: 'button', 'aria-pressed': String(cam3 === v), onclick: () => {
           cam3 = v; try { localStorage.setItem(VIEW_KEY + ':cam', v); } catch (_) { /* приватне вікно */ } if (v3) v3.setCamera(v); drawViewBar();
         } }, l))) : null);
@@ -3100,13 +3120,7 @@
     }
     function drawFrame(f, nf, frac = 0, spf = 0) {
       if (!f) return;
-      if (mode3 && v3) {
-        v3.show(f, nf, frac, spf);
-        const hp = f.h && (shirt.get(f.h) || (() => { const x = info3(f.h); const pl = M.sides[x.k].onPitch.find((y) => y.p.id === f.h); if (pl) shirt.set(f.h, pl.p); return pl && pl.p; })());
-        holderEl.textContent = hp ? `⚽ ${nameOf(hp)}` : ' ';
-        return;
-      }
-      draw2d(lerpFrame(f, nf, frac));
+      if (mode3 && v3) v3.show(f, nf, frac, spf); else draw2d(lerpFrame(f, nf, frac));
     }
     function draw2d(f) {
       if (!f) return;
@@ -3115,47 +3129,105 @@
         const id = f.pos[i], k = f.pos[i + 3];
         let d = dotEls.get(id);
         if (!d) {
-          const c = k === 0 ? hs.club : as.club, pl = (k === 0 ? hs : as).players.find((p) => p.id === id) || M.sides[k].onPitch.map((x) => x.p).find((p) => p.id === id);
-          d = el('i.dot2', { title: pl ? nameOf(pl) : '' }); d.style.background = kit[k][0]; d.style.borderColor = kit[k][1]; void c;
-          if (pl) shirt.set(id, pl);
+          const x = M.sides[k].onPitch.find((y) => y.p.id === id), pl = x ? x.p : (k === 0 ? hs : as).players.find((p) => p.id === id);
+          d = dotFor(pl, k, !!x && x.slot.role === 'GK');
           dotEls.set(id, d); dots.append(d);
         }
         d.style.left = f.pos[i + 1] + '%'; d.style.top = f.pos[i + 2] + '%';
-        d.classList.toggle('has-ball', id === f.h);
+        d.classList.toggle('has-ball', id === f.h || id === f.who); d.classList.toggle('low', f.pos[i + 2] > 82);
         seen.add(id);
       }
       for (const [id, d] of dotEls) if (!seen.has(id)) { d.remove(); dotEls.delete(id); }
-      ball.style.left = f.bx + '%'; ball.style.top = f.by + '%';
-      const hp = f.h && shirt.get(f.h);
-      holderEl.textContent = hp ? `⚽ ${nameOf(hp)}` : ' ';
+      ball.style.left = f.bx + '%'; ball.style.top = f.by + '%'; ball.classList.toggle('held', !!f.h); // м'яч у гравця — поруч із кружечком, щоб не закривав номер
     }
-    /** Повтор голу: м'яч ще раз проходить шлях до воріт. */
-    function replay() {
-      if (SIMV) { // повтор — останні секунди перед голом
-        const rp = M.sim.replays[M.sim.replays.length - 1];
-        if (!rp || replaying) return;
-        replaying = true; replayTag.hidden = false; miniPitch.classList.add('replaying'); v3wrap.classList.add('replaying');
-        if (v3 && mode3) v3.replay(true);
-        let i = Math.max(0, rp.length - 16); // останні 8 секунд перед голом і сам гол
+    // ---- гол: автор крупним планом (3D, «Режисер») з підписом, потім повтор із двох точок; дотик до картинки — далі ----
+    let showT = [], heroUntil = 0, repT = 0, repNo = 0;
+    const heroOn = () => performance.now() < heroUntil;
+    const markReplay = (on) => { replaying = on; replayTag.hidden = !on; screenEl.classList.toggle('replaying', on); };
+    /** Прибрати крупний план, підпис і все, що заплановано після голу. */
+    function stopShow() {
+      showT.forEach(clearTimeout); showT = []; heroUntil = 0; capEl.hidden = true;
+      if (v3) v3.cue('reset');
+    }
+    function stopReplay() {
+      clearTimeout(repT);
+      if (!replaying) return;
+      markReplay(false);
+      if (v3) v3.replay(null);
+      if (frames.length) drawFrame(frames[Math.min(frames.length - 1, fIdx)]);
+    }
+    function goalShow(e) {
+      stopShow();
+      const no = (repNo = M.events.slice(0, shown).filter((x) => x.type === 'goal').length); // номер голу = номер повтору в рушії
+      const later = (ms, fn) => showT.push(setTimeout(fn, ms)), hl = e.hl || {};
+      const x = [0, 1].flatMap((k) => M.sides[k].onPitch).find((y) => y.p.id === hl.pid);
+      const solo = !!(mode3 && v3 && x && !hl.og && cam3 === 'director');
+      const beat = (solo ? Math.max(bc.during, 45000) : bc.during) / 60, t0 = Math.max(600, 1.9 * beat); // секунда гри на екрані; коли м'яч уже в сітці
+      if (solo) heroUntil = performance.now() + t0 + FM.view3d.HERO_MS; // гол і святкування — у природному темпі
+      later(Math.round(0.8 * beat), () => { if (v3 && mode3) v3.celebrate(e.team); });
+      later(t0, () => {
+        if (solo && v3) v3.cue('goal', hl.pid);
+        if (!x) return;
+        const sc = `${clubName(hs.club)} ${e.score.join(':')} ${clubName(as.club)}`;
+        capEl.replaceChildren(el('b', [el('i', String(nums.get(x.p.id) ?? '')), nameOf(x.p)]), el('small', `${hl.og ? 'Автогол' : hl.kind === 'pen' ? 'Гол із пенальті' : 'Гол'}, ${e.min}′ · ${sc}`));
+        capEl.style.setProperty('--tc', kit[e.team][0]); capEl.hidden = false;
+      });
+      later(t0 + (solo ? FM.view3d.HERO_MS : 1500), () => { if (bc.replays === 'off') capEl.hidden = true; else replay(no); });
+    }
+    /** Повтор голу. no — номер голу в матчі (за замовчуванням — останній). У 3D — з-за воріт, а тоді повільно від бровки. */
+    function replay(no, tries = 0) {
+      if (replaying) return;
+      if (SIMV) {
+        const list = M.sim.replays || [], rp = list[(no || list.length) - 1];
+        if (!rp) { if (no && tries < 6) showT.push(setTimeout(() => replay(no, tries + 1), 400)); else stopShow(); return; } // гол наприкінці хвилини: рушій допише запис на наступній
+        stopShow();
+        const n = rp.length, right = rp[Math.max(0, n - 4)].bx > 50, two = mode3 && v3 && rcam3() === 'director';
+        const parts = two ? [[13, 400, 0], [7, 720, 1]] : [[16, 560, 0]]; // [скільки останніх кадрів, мілісекунд на кадр, ракурс]
+        const net = rp.findIndex((f, i) => i > n - 10 && (f.bx >= 99.6 || f.bx <= 0.4)); // коли м'яч у сітці
+        let pi = -1, t0 = 0, from = 0, cheered = false;
+        const next = () => { pi++; if (pi >= parts.length) return stopReplay(); from = Math.max(0, n - parts[pi][0]); t0 = performance.now(); cheered = false; if (v3 && mode3) v3.replay({ angle: parts[pi][2], end: right ? 1 : -1 }); stepR(); };
         const stepR = () => {
-          if (i >= rp.length) { setTimeout(() => { replaying = false; replayTag.hidden = true; miniPitch.classList.remove('replaying'); v3wrap.classList.remove('replaying'); if (v3) v3.replay(false); if (frames.length) drawFrame(frames[Math.min(frames.length - 1, fIdx)]); }, 700); return; }
-          const RS = 560; // мс на кадр повтору (≈0,9 реального часу)
-          drawFrame(rp[i], rp[i + 1], 0, RS); i++; setTimeout(stepR, RS);
+          const ms = parts[pi][1], pos = from + (performance.now() - t0) / ms, i = Math.floor(pos);
+          if (i >= n) return next();
+          if (!cheered && net >= 0 && i >= net) { cheered = true; if (v3 && mode3) v3.celebrate(right ? 0 : 1); }
+          drawFrame(rp[i], rp[i + 1], pos - i, ms); repT = setTimeout(stepR, 90);
         };
-        stepR();
+        markReplay(true); next();
         return;
       }
-      if (!lastGoal || replaying) return;
-      replaying = true; replayTag.hidden = false; miniPitch.classList.add('replaying');
+      if (!lastGoal) return;
+      markReplay(true);
       const path = lastGoal.slice();
       let i = 0;
       const stepR = () => {
-        if (i >= path.length) { setTimeout(() => { replaying = false; replayTag.hidden = true; miniPitch.classList.remove('replaying'); }, 700); return; }
+        if (i >= path.length) { repT = setTimeout(stopReplay, 700); return; }
         const [x, y] = path[i++]; ball.style.left = x + '%'; ball.style.top = y + '%';
-        setTimeout(stepR, 380);
+        repT = setTimeout(stepR, 380);
       };
       stepR();
     }
+    /** Дотик до картинки: крупний план або повтор — далі. */
+    function skipShow() {
+      if (replaying) return stopReplay();
+      if (heroOn() || !capEl.hidden) { const no = repNo, more = bc.replays !== 'off'; stopShow(); if (more) replay(no); }
+    }
+    const screenEl = el('div.bc-screen', { onclick: () => skipShow() });
+
+    // ---- матч на весь екран: на телефоні відкривається сам, коли матч починається; на комп'ютері — кнопкою ----
+    let stage = false, stageFs = false; // stageFs — браузер справді розгорнув сторінку (на iPhone це неможливо — там просто поверх усього)
+    const phoneLike = () => window.innerWidth <= 760 || window.innerHeight <= 480;
+    const onEsc = (e) => { if (e.key === 'Escape') setStage(false); };
+    function setStage(on, real) {
+      if (stage === on) return;
+      stage = on;
+      bcEl.classList.toggle('stage', on);
+      document.documentElement.classList.toggle('bc-lock', on);
+      document[on ? 'addEventListener' : 'removeEventListener']('keydown', onEsc);
+      if (on && real && bcEl.requestFullscreen) { try { Promise.resolve(bcEl.requestFullscreen({ navigationUI: 'hide' })).then(() => { stageFs = !!document.fullscreenElement; }, () => { /* браузер не дозволив — лишаємось поверх сторінки */ }); } catch (_) { /* те саме */ } }
+      if (!on) { stageFs = false; if (document.fullscreenElement) document.exitFullscreen().catch(() => { /* уже вийшли */ }); window.scrollTo(0, 0); }
+      drawSpeed(); drawOverlay();
+    }
+    bcEl.addEventListener('fullscreenchange', () => { if (stageFs && !document.fullscreenElement) setStage(false); }); // вийшли кнопкою «Назад» чи жестом
     let sideKey = '';
     let shown = 0, paused = false, finished = false, hold = 0, acc = 0, talkAsked = false, talkMsg = null, idle = 0;
     // промова перед матчем: трансляція чекає на тренера (як у FM)
@@ -3164,36 +3236,47 @@
     if (preTalk === 'ask') paused = true;
     let started = preTalk === 'done', tabPaused = false; // стартовий свисток; пауза, яку поставила вкладка «Тактика»
     /** Стартовий свисток: до нього можна змінити склад, тактику й сказати промову. */
-    const startMatch = () => { preTalk = 'done'; started = true; paused = false; drawSpeed(); drawControl(); };
+    const startMatch = () => { preTalk = 'done'; started = true; paused = false; if (bc.stage !== false && phoneLike()) setStage(true, true); drawSpeed(); drawControl(); };
     const motK = () => (state ? 0.7 + FM.career.attr(state, 'mot') * 0.03 : 1);
     const REACT_CLS = { inspired: 'ok', focused: 'ok', neutral: 'info', nervous: 'bad', complacent: 'warn' };
     const TICK = 100;
     const msPerMin = () => Math.max(320, bc.during / 20); // класичний рушій: без кадрів — швидше
-    const pct = (v) => v + '%';
-    const f2 = (v) => String(v).replace('.', ',');
 
     // пауза — одна на всю трансляцію, кнопок кілька: угорі, біля стрічки подій і в панелі тренера
     const feedPause = el('span.feed-pause');
     const togglePause = () => { if (!started) return startMatch(); tabPaused = false; paused = !paused; drawSpeed(); drawControl(); };
     const pauseButton = (cls = '') => el('button.btn.tiny-btn.pause-btn' + cls, { type: 'button', disabled: finished || null, 'aria-pressed': String(paused),
-      onclick: (e) => { e.preventDefault(); e.stopPropagation(); togglePause(); } }, !started ? '▶ Почати матч' : paused ? '▶ Продовжити' : '⏸ Пауза');
+      onclick: (e) => { e.preventDefault(); e.stopPropagation(); togglePause(); } }, !started ? [FM.icon('play'), ' Почати матч'] : !paused ? [FM.icon('pause'), ' Пауза'] : talkAsked && M.halftime ? [FM.icon('play'), ' Другий тайм'] : [FM.icon('play'), ' Продовжити']);
     const playBox = el('div.bc-play'), actBox = el('div.bc-acts'), setBox = el('div.bc-settings', { hidden: true });
     let skipping = false;
-    const skipToHl = () => { skipping = true; if (!started) return startMatch(); if (paused) { paused = false; tabPaused = false; } drawSpeed(); };
+    const skipToHl = () => {
+      skipping = true;
+      if (!started) return startMatch();
+      if (replaying || heroOn() || !capEl.hidden) { stopShow(); stopReplay(); } // показ голу — теж перегорнути
+      const n = frames.length, fi = n ? Math.min(n - 1, Math.floor(acc * n)) : 0, now = wins.find(([a, b]) => fi >= a && fi < b);
+      if (now) acc = Math.min(1, now[1] / n); // момент уже йде — перегорнути його до кінця
+      hold = 0;
+      if (paused) { paused = false; tabPaused = false; }
+      drawSpeed(); drawControl();
+    };
     const drawSpeed = () => {
       feedPause.replaceChildren(...(finished ? [] : [pauseButton()]));
-      const ib = (icon, label, fn, dis) => el('button.bc-ib', { type: 'button', title: label, 'aria-label': label, disabled: dis || finished || null, onclick: fn }, icon);
+      const ib = (icon, label, fn, dis, attrs) => el('button.bc-ib', { type: 'button', title: label, 'aria-label': label, disabled: dis || null, onclick: fn, ...attrs }, FM.icon(icon));
       playBox.replaceChildren(
-        ib('⏪', 'Повтор останнього гола', () => replay(), !(SIMV && M.sim.replays && M.sim.replays.length)),
-        ib(paused ? '▶' : '⏸', paused ? 'Продовжити' : 'Пауза', () => togglePause()),
-        ib('⏩', 'До наступного моменту', () => skipToHl(), !SIMV || bc.hl === 'all'),
-        ib('⏭', 'Одразу результат', () => { M.result(); flush(); finish(); }),
-        el('button.bc-ib', { type: 'button', title: 'Налаштування трансляції', 'aria-label': 'Налаштування трансляції', 'aria-expanded': String(!setBox.hidden), onclick: () => { setBox.hidden = !setBox.hidden; drawSettings(); drawSpeed(); } }, '⚙'),
-        el('button.bc-ib', { type: 'button', title: 'Звук', 'aria-label': 'Звук', 'aria-pressed': String(FM.sound.on), onclick: () => { FM.sound.set(!FM.sound.on); if (FM.sound.on) { FM.sound.whistle(1); FM.sound.ambient(!finished); } drawSpeed(); drawSettings(); } }, FM.sound.on ? '🔊' : '🔇'));
+        ib('replay', 'Повтор останнього голу', () => replay(), finished || !(SIMV && M.sim.replays && M.sim.replays.length)),
+        ib(paused ? 'play' : 'pause', paused ? 'Продовжити' : 'Пауза', () => togglePause(), finished),
+        ib('next', 'До наступного моменту', () => skipToHl(), finished || !SIMV || bc.hl === 'all'),
+        ib('end', 'Одразу результат', () => { M.result(); flush(); finish(); }, finished),
+        ib('options', 'Налаштування трансляції', () => { setBox.hidden = !setBox.hidden; drawSettings(); drawSpeed(); }, false, { 'aria-expanded': String(!setBox.hidden) }),
+        ib(FM.sound.on ? 'sound' : 'mute', FM.sound.on ? 'Вимкнути звук' : 'Увімкнути звук', () => { FM.sound.set(!FM.sound.on); if (FM.sound.on) { FM.sound.whistle(1); FM.sound.ambient(!finished); } drawSpeed(); drawSettings(); }),
+        ib(stage ? 'shrink' : 'expand', stage ? 'Звичайний вигляд' : 'На весь екран', () => setStage(!stage, true)));
       if (hasCtl && !finished) {
         const t = M.sides[myK];
         actBox.replaceChildren(
-          el('button.btn', { type: 'button', onclick: () => { autoTab = false; setTab('tactics'); } }, `⇄ Заміна (${t.subsLeft})`),
+          el('button.btn', { type: 'button', onclick: () => { // одразу до замін: на телефоні вони нижче вигуків і ментальності
+            autoTab = false; setTab('tactics');
+            const box = control.querySelector('.subs'); if (box) box.scrollIntoView({ block: 'center' });
+          } }, [FM.icon('swap'), ` Заміна (${t.subsLeft})`]),
           el('button.btn', { type: 'button', onclick: () => { autoTab = false; instrOpen = true; setTab('tactics'); drawControl(); } }, 'Інструкції'),
           t.formation ? el('span.bc-chip', t.formation) : null,
           el('label.bc-ment', [el('span.muted', 'Ментальність'), el('select', { 'aria-label': 'Ментальність', onchange: (e) => { M.setTactics(myK, { mentality: e.target.value }); flush(); drawControl(); } },
@@ -3206,13 +3289,14 @@
       const sel = (label, opts2, val, on) => el('label.bc-set-row', [el('span', label), el('select', { onchange: (e) => { on(e.target.value); drawSettings(); } }, opts2.map(([v, l]) => el('option', { value: v, selected: String(val) === String(v) || null }, l)))]);
       const chk = (label, val, on) => el('label.bc-set-chk', [el('input', { type: 'checkbox', checked: val || null, onchange: (e) => on(e.target.checked) }), ' ' + label]);
       setBox.replaceChildren(
-        el('div.bc-set-head', [el('b', '⚙ Налаштування трансляції'), el('button.bc-ib', { type: 'button', 'aria-label': 'Закрити', onclick: () => { setBox.hidden = true; drawSpeed(); } }, '✕')]),
+        el('div.bc-set-head', [el('b', 'Налаштування трансляції'), el('button.bc-ib', { type: 'button', 'aria-label': 'Закрити', onclick: () => { setBox.hidden = true; drawSpeed(); } }, FM.icon('close'))]),
         el('div.bc-set-grid', [
           el('div', [el('h4', 'Швидкість матчу'), range('Під час моментів', BC_DURING, 'during'), range('Між моментами', BC_BETWEEN, 'between'),
             sel('Моменти', BC_HL, bc.hl, (v) => { bc.hl = v; saveBc(); if (SIMV && frames.length) wins = hlWindows(minEvents, frames.length, M.sim.DT, bc.hl); drawSpeed(); }), el('small.muted', BC_HL_HINT[bc.hl]),
             sel('Смуга над полем', HL_MODES, hlMode, (v) => setHl(v))]),
           el('div', [el('h4', 'Вигляд'),
             sel('Поділений екран', [['right', 'Матч ліворуч, панель праворуч'], ['left', 'Панель ліворуч, матч праворуч']], bc.side, (v) => { bc.side = v; saveBc(); drawLayout(); }),
+            can3d ? sel('Поле', [['3d', '3D'], ['2d', '2D']], mode3 ? '3d' : '2d', (v) => setMode(v)) : null,
             can3d ? sel('Камера', FM.view3d.CAMERAS, cam3, (v) => { cam3 = v; try { localStorage.setItem(VIEW_KEY + ':cam', v); } catch (_) { /* приватне вікно */ } if (v3) v3.setCamera(v); drawViewBar(); }) : null,
             sel('Повтори', [['goals', 'Голи'], ['off', 'Без повторів']], bc.replays, (v) => { bc.replays = v; saveBc(); }),
             can3d ? sel('Камера повтору', FM.view3d.CAMERAS, rcam3(), (v) => { try { localStorage.setItem(RC_KEY, v); } catch (_) { /* приватне вікно */ } if (v3) v3.setReplayCamera(v); }) : null,
@@ -3224,6 +3308,7 @@
         chk('Звук', FM.sound.on, (v) => { FM.sound.set(v); if (v) FM.sound.ambient(!finished); drawSpeed(); }),
         chk('Показувати інформацію про матч між моментами', bc.info, (v) => { bc.info = v; saveBc(); if (!v) drawInfo(false); }),
         chk('Пауза, коли відкрита вкладка «Тактика»', bc.tacPause !== false, (v) => { bc.tacPause = v; saveBc(); }),
+        chk('На телефоні починати матч на весь екран', bc.stage !== false, (v) => { bc.stage = v; saveBc(); }),
       );
     }
 
@@ -3235,13 +3320,13 @@
         shown++;
         const team = e.team == null ? null : e.team === 0 ? hs.club : as.club;
         const big = e.hl && e.hl.xg >= 0.25 && e.type !== 'goal';
-        feed.prepend(el('li.ev.ev-' + e.type + (myK != null && e.team === myK ? '.ours' : '') + (e.type === 'goal' ? '.flash' : '') + (big ? '.big' : ''), [el('span.min', e.min + '′'), team ? badge(team) : el('span.dot'), el('span', (big ? '⚡ ' : '') + e.text)]));
+        feed.prepend(el('li.ev.ev-' + e.type + (myK != null && e.team === myK ? '.ours' : '') + (e.type === 'goal' ? '.flash' : '') + (big ? '.big' : ''), [el('span.min', minText(e)), team ? badge(team) : el('span.dot'), el('span', big ? [FM.icon('bolt'), ' ' + e.text] : e.text)]));
         if (shouldHl(e) && !finished) { highlight(e); if (!SIMV) hold = Math.max(hold, e.hl.out === 'goal' ? 3800 : 2600); moveBall.last = e; }
-        else if (SIMV && e.type === 'goal' && !finished && bc.replays !== 'off') setTimeout(() => replay(), 900);
-        scoreEl.textContent = e.score.join(':') + (e.so ? ` (пен. ${e.so.join(':')})` : '');
-        if (e.type === 'goal' || String(e.score) !== String(curScore)) { curScore = e.score.slice(); if (bc.panel === 'table') drawSide(); drawProj(); }
+        if (SIMV && e.type === 'goal' && !finished) goalShow(e);
+        if (e.so) curSo = e.so;
+        scoreEl.textContent = e.score.join(':') + (curSo ? ` (пен. ${curSo.join(':')})` : ''); // рахунок серії лишається й після свистка
+        if (e.type === 'goal' || String(e.score) !== String(curScore)) { curScore = e.score.slice(); if (sideCur === 'table') drawSide(); drawProj(); }
         // звук і анімація
-        if (v3 && mode3 && !finished && e.type === 'goal') { const k3 = e.team; setTimeout(() => { if (v3) v3.celebrate(k3); }, Math.round(0.8 * bc.during / 60)); } // трибуни — коли м'яч у сітці
         if (e.type === 'var' && !finished) { const ours = myK != null && e.team === myK; dramaFlash(`VAR: гол скасовано${e.hl && e.hl.why ? ' — ' + e.hl.why : ''}`, 'var'); if (ours || myK == null) FM.sound.groan(); else FM.sound.goal(true); vibe(ours ? 300 : [60, 40, 60]); }
         if ((e.type === 'chance' || e.type === 'miss' || e.type === 'var') && e.hl) lastHot = M.minuteNum || 0;
         if (e.type === 'goal' && !finished && minNum(e.min) >= 85 && minNum(e.min) < 120) {
@@ -3251,16 +3336,19 @@
           else if (d === 0) dramaFlash(ours ? `⏱ ВІДІГРАЛИСЯ НАОСТАННІЙ! ${e.min}′` : `⏱ Нічию вирвано на ${e.min}′`, ours ? 'late' : 'late bad', 4200);
         }
         if (e.type === 'goal') { hold = SIMV ? 0 : 2200; FM.sound.goal(myK == null || e.team === myK); if (!finished) vibe(myK == null || e.team === myK ? [90, 50, 90, 50, 160] : 250); scoreEl.classList.remove('pulse'); void scoreEl.offsetWidth; scoreEl.classList.add('pulse'); }
-        else if (e.type === 'chance' || e.type === 'miss') FM.sound.chance();
+        else if (e.so) { // серія пенальті: трибуни радіють забитому своєму й невдачі суперника
+          const glad = myK == null ? e.type === 'pengoal' : (e.team === myK) === (e.type === 'pengoal');
+          if (glad) FM.sound.goal(true); else FM.sound.groan();
+          if (v3 && mode3 && !finished) v3.celebrate(e.type === 'pengoal' ? e.team : 1 - e.team, e.type === 'pengoal' ? 1 : 0); // усі б'ють у праві ворота
+        } else if (e.type === 'chance' || e.type === 'miss') FM.sound.chance();
         else if (e.type === 'kickoff') { FM.sound.whistle(1); FM.sound.ambient(true); }
         else if (e.type === 'half' && String(e.min).startsWith('45')) FM.sound.whistle(2);
         else if (e.type === 'full') { FM.sound.whistle(3); FM.sound.ambient(false); }
         if (e.type === 'half' && String(e.min).startsWith('45')) hold = 1200;
       }
-      const s = M.liveStats();
       drawTension();
       if (ticker) ticker.draw();
-      draw3dOverlay();
+      drawOverlay();
       const lastEv = M.events[M.events.length - 1];
       if (!SIMV && lastEv && lastEv !== moveBall.last && !hlActive) {
         moveBall.last = lastEv;
@@ -3272,16 +3360,13 @@
         else play2d();
       }
       if (!SIMV) drawDots();
-      const rowsS = [
-        ['Володіння', s[0].poss, s[1].poss, pct], ['Удари', s[0].shots, s[1].shots], ['У площину', s[0].onTarget, s[1].onTarget], ['xG', s[0].xg, s[1].xg, f2],
-        ...(SIMV ? [['Фоли', s[0].fouls || 0, s[1].fouls || 0], ['Кутові', s[0].corners || 0, s[1].corners || 0]] : []),
-      ];
+      const rowsS = statRows();
       statsBox.replaceChildren(compareBars(rowsS));
       if (tab === 'stats') statsBox2.replaceChildren(compareBars(rowsS));
-      if (bc.split && bc.panel === 'stats') sideStats.replaceChildren(compareBars(rowsS));
+      if (bc.split && sideCur === 'stats') sideStats.replaceChildren(compareBars(rowsS));
       drawTimeline();
       drawAnalysis(false);
-      if (bc.split && (bc.panel === 'events' || bc.panel === 'squad') && sideKey !== `${shown}-${M.minuteNum}`) { sideKey = `${shown}-${M.minuteNum}`; drawSide(); }
+      if (bc.split && (sideCur === 'events' || sideCur === 'squad') && sideKey !== `${shown}-${M.minuteNum}`) { sideKey = `${shown}-${M.minuteNum}`; drawSide(); }
     }
 
     /** Схема посеред матчу (і до старту): гравці на полі перерозставляються під нову. */
@@ -3307,7 +3392,7 @@
           el('ul.plist', preRes.players.map((x) => el('li', [el('span', nameOf(x.p)), el('span.chip.' + REACT_CLS[x.r], FM.match.TALK_REACT_UK[x.r])])))]) : null;
       const tac = t.tactic || t;
       return [
-        el('div.control-head', [el('h3', 'Перед матчем'), el('button.btn.primary', { type: 'button', onclick: () => startMatch() }, '▶ Почати матч')]),
+        el('div.control-head', [el('h3', 'Перед матчем'), el('button.btn.primary', { type: 'button', onclick: () => startMatch() }, [FM.icon('play'), ' Почати матч'])]),
         extra && extra.stakes && extra.stakes.length ? el('div.stakes-box', [el('b', 'Що на кону'), stakesBox(extra.stakes)]) : null,
         el('div.grid.pre-lineups', [xiList(myK), xiList(1 - myK)]),
         el('div.bc-acts', [shapeSel(t), el('a.btn', { href: '#tactics', title: 'Повний редактор складу; матч чекатиме, повернетеся кнопкою «До матчу»' }, 'Змінити склад у тактиці')]),
@@ -3324,10 +3409,11 @@
       if (myK == null || finished) { control.hidden = true; return; }
       control.hidden = false;
       const t = M.sides[myK];
-      const needTalk = !started || (talkAsked && M.halftime && !t.talked);
+      const atBreak = talkAsked && M.halftime && paused; // перерва триває, доки тренер не випустить команду
+      const needTalk = !started || atBreak;
       if (needTalk && tab !== 'tactics') { autoTab = true; setTab('tactics'); }
       else if (!needTalk && autoTab && tab === 'tactics') { autoTab = false; setTab('pitch'); }
-      if (!started) { control.replaceChildren(...preMatchBlocks(t)); return; }
+      if (!started) { put(control, ...preMatchBlocks(t)); return; }
       const live = t.onPitch.filter((x) => !x.out);
       // з поля: спершу найвтомленіші польові, воротар — в кінці; на поле: найкращі для позиції того, хто йде
       const outOrder = [...live].sort((a, b) => (a.slot.role === 'GK') - (b.slot.role === 'GK') || (a.cond - a.yellow * 10) - (b.cond - b.yellow * 10));
@@ -3344,17 +3430,18 @@
       const talk = M.halftime && !t.talked ? el('div.talk', [
         el('b', 'Промова в перерві'),
         el('div.talk-opts', Object.entries(FM.morale.TALKS).map(([k, d]) => el('button.btn', { type: 'button', title: d.hint, onclick: () => {
-          const e = M.halftimeTalk(myK, k, motK()); talkMsg = e ? e.text : null; flush(); paused = false; drawSpeed(); drawControl();
+          const e = M.halftimeTalk(myK, k, motK()); talkMsg = e ? e.text : null; flush(); drawSpeed(); drawControl();
         } }, d.label))),
         el('small.muted', 'Наведіть на варіант, щоб побачити, коли він доречний.'),
       ]) : talkMsg ? el('p.msg-ok', talkMsg) : null;
+      const secondHalf = atBreak ? el('div.actions.break-go', [el('button.btn.primary', { type: 'button', onclick: () => { paused = false; tabPaused = false; drawSpeed(); drawControl(); } }, [FM.icon('play'), ' Почати другий тайм'])]) : null;
       const sets = state && myK != null ? TSETS.filter((k) => (state.tacticSets || {})[k] || k === (state.tacticKey || 'A')) : [];
       const setBtns = sets.length > 1 ? el('div.field', [el('b', 'Тактика'), el('div.tabs', sets.map((k) => el('button', { type: 'button', 'aria-pressed': String(t.setKey === k || (!t.setKey && k === (state.tacticKey || 'A'))), onclick: () => {
         const ts = (state.tacticSets || {})[k] || state.tactics;
         M.setShape(myK, ts.formation, { ...ts, familiarity: Math.min(1, (familiarity()[ts.formation] || 0) / 100) });
         t.setKey = k; flush(); drawControl();
       } }, `${TSET_UK[k]} · ${((state.tacticSets || {})[k] || state.tactics).formation}`)))]) : null;
-      const report = M.halftime && !t.talked ? el('div.half-report', [el('b', 'Звіт асистента за перший тайм'),
+      const report = atBreak || (M.halftime && !t.talked) ? el('div.half-report', [el('b', 'Звіт асистента за перший тайм'),
         el('ul.tips', M.halfReport(myK).map(([k, txt, act]) => el('li.tip-' + (k === 'ok' ? 'info' : k), [txt,
           applied.has(txt) ? el('div', el('span.chip.ok', '✓ застосовано'))
             : act ? el('div', el('button.btn.tiny-btn', { type: 'button', onclick: () => { if (M.applyTip(myK, act)) applied.add(txt); flush(); drawControl(); } }, `Застосувати: ${act.label}`)) : null]))),
@@ -3381,10 +3468,11 @@
         onclick: () => { const r = M.shout(myK, k); shoutMsg = r ? r.text : null; flush(); drawControl(); },
       }, d.label))), el('small.muted', act ? `Діє «${FM.match.SHOUTS[act.kind].label}» — ще ${Math.max(0, act.until - M.minuteNum)} хв.` : shoutMsg || 'Вигук діє 10 хвилин. Наведіть, щоб побачити ефект.')]);
       put(control,
-        el('div.control-head', [el('h3', paused ? 'Пауза — рішення тренера' : 'Рішення тренера'), pauseButton()]),
+        el('div.control-head', [el('h3', atBreak ? 'Перерва — рішення тренера' : paused ? 'Пауза — рішення тренера' : 'Рішення тренера'), pauseButton()]),
         reacts,
         report,
         talk,
+        secondHalf,
         shouts,
         instrBox,
         setBtns,
@@ -3399,7 +3487,7 @@
           t.subsLeft > 0 && t.bench.length ? el('div.pre-row', [
             el('div.field', [el('label', { for: 'sub-out' }, 'З поля'), outSel]),
             el('div.field', [el('label', { for: 'sub-in' }, 'На поле'), inSel]),
-            el('button.btn', { type: 'button', onclick: () => { if (M.sub(myK, outSel.value, inSel.value)) { flush(); drawControl(); } } }, 'Замінити'),
+            el('button.btn', { type: 'button', onclick: () => { if (M.sub(myK, outSel.value, inSel.value)) { flush(); drawSpeed(); drawControl(); } } }, 'Замінити'),
           ]) : el('p.muted', 'Замін більше немає.'),
           el('label.check', [el('input', { type: 'checkbox', checked: t.autoSubs || null, onchange: (e) => { t.autoSubs = e.target.checked; } }), ' Заміни на розсуд помічника']),
         ]),
@@ -3424,8 +3512,8 @@
       if (!e) return;
       const team = e.team === 0 ? hs.club : as.club, kind = e.hl && e.hl.kind;
       hlTimers.forEach(clearTimeout); hlTimers = [];
-      hlBar.hidden = false; hlBar.className = 'hl-bar hl-attack'; hlBar.style.borderLeftColor = team.colors[0];
-      hlBar.replaceChildren(el('b', `⚡ ${kind === 'pen' ? 'Пенальті' : kind === 'corner' ? 'Кутовий' : kind === 'freekick' ? 'Штрафний' : 'Небезпечна атака'} — ${clubName(team)}`));
+      hlBar.hidden = false; hlBar.className = 'hl-bar hl-attack'; hlBar.style.borderLeftColor = FM.kits.pair(team)[0];
+      hlBar.replaceChildren(el('b', [FM.icon('bolt'), ` ${kind === 'pen' ? 'Пенальті' : kind === 'corner' ? 'Кутовий' : kind === 'freekick' ? 'Штрафний' : 'Небезпечна атака'} — ${clubName(team)}`]));
       previewOn = true;
     }
     /** Годинник трансляції: хвилини й секунди (у доданий час — «45+2′»). */
@@ -3444,11 +3532,12 @@
         if (hold > 0) hold -= TICK;
         else if (!replaying) {
           const n0 = frames.length, fi0 = n0 ? Math.min(n0 - 1, Math.floor(acc * n0)) : 0;
-          const inHl0 = !!n0 && (bc.hl === 'all' || wins.some(([a, b]) => fi0 >= a && fi0 < b));
+          const hero = heroOn(), during = hero ? Math.max(bc.during, 45000) : bc.during;
+          const inHl0 = !!n0 && (hero || bc.hl === 'all' || wins.some(([a, b]) => fi0 >= a && fi0 < b));
           if (inHl0 && skipping) { skipping = false; drawSpeed(); }
           const btw = skipping ? 0 : bc.between;
           if (n0 && !inHl0 && btw === 0) { const nx = wins.find(([a]) => a > fi0); acc = nx ? nx[0] / n0 : 1; }
-          else acc += TICK / (inHl0 || !n0 ? bc.during : btw);
+          else acc += TICK / ((inHl0 || !n0 ? during : btw) * (n0 ? n0 * M.sim.DT / 60 : 1)); // удар серії пенальті — кілька секунд, а не хвилина
           let guard = 0;
           while (acc >= 1 || !frames.length) {
             flush(); // решта подій показаної хвилини
@@ -3464,7 +3553,7 @@
             minEvents = M.events.slice(ev0);
             wins = hlWindows(minEvents, frames.length, M.sim.DT, bc.hl); curWin = -1;
             if (myK != null && M.minuteNum % 5 === 0) drawControl();
-            if ((skipping || bc.between === 0) && bc.hl !== 'all') {
+            if ((skipping || bc.between === 0) && bc.hl !== 'all' && !hero) {
               if (wins.length) { acc = Math.max(acc, wins[0][0] / Math.max(1, frames.length)); break; }
               acc = 1; // хвилина без моментів — одразу далі
               if (++guard >= 4) break;
@@ -3472,8 +3561,8 @@
           }
           const posF = Math.max(0, Math.min(frames.length - 1, acc * frames.length));
           fIdx = Math.floor(posF);
-          betweenNow = bc.hl !== 'all' && !wins.some(([a, b]) => fIdx >= a && fIdx < b);
-          const spfNow = (betweenNow ? (skipping ? 0 : bc.between) : bc.during) / Math.max(1, frames.length);
+          betweenNow = bc.hl !== 'all' && !hero && !wins.some(([a, b]) => fIdx >= a && fIdx < b);
+          const spfNow = (betweenNow ? (skipping ? 0 : bc.between) : during) * M.sim.DT / 60;
           if (!replaying) drawFrame(frames[fIdx], frames[fIdx + 1], posF - fIdx, spfNow);
           previewHl();
           flush(fIdx * M.sim.DT);
@@ -3519,14 +3608,16 @@
       keepAwake(false);
       FM.sound.ambient(false);
       activeLive = null;
+      stopShow(); stopReplay();
       const m = M.result();
       flush();
-      clock.textContent = 'Кінець';
+      clock.textContent = 'Кінець'; drawOverlay();
       setBox.hidden = true; drawInfo(false);
       if (tab === 'tactics') setTab('pitch');
       onFinish(m);
       drawSpeed(); drawControl();
       put(after, ...postMatchBlocks(m, hs, as, myK, extra, actions));
+      if (stage) setTimeout(() => setStage(false), M.minuteNum >= 90 ? 1600 : 0); // рахунок ще мить на весь екран — і до підсумків
     }
 
     // розкладка екрана трансляції
@@ -3534,26 +3625,25 @@
       el('details.panel.feed-box', { open: true }, [el('summary', [el('span', 'Стрічка подій'), feedPause]), el('div.feed-wrap', feed)]),
       el('div.panel', [el('h3', 'Статистика наживо'), statsBox]),
     ])]);
-    panes.pitch = el('div.bc-pane', [hlBar, el('div.pitch-panel.bc-pitch', [viewBar, miniPitch, v3wrap, infoEl, SIMV ? holderEl : null, dramaEl])]);
+    screenEl.append(miniPitch, v3wrap, ov3.score, el('div.hl-wrap', hlBar), replayTag, capEl, ov3.line, ov3.tick, infoEl, dramaEl);
+    panes.pitch = el('div.bc-pane', [el('div.pitch-panel.bc-pitch', [viewBar, screenEl])]);
     if (hasCtl) panes.tactics = el('div.bc-pane', [control]);
     panes.stats = el('div.bc-pane', [el('div.panel', [el('h3', 'Статистика'), statsBox2]), playersBox]);
     panes.analysis = el('div.bc-pane', [analysisBox]);
     bodyEl.replaceChildren(el('div.bc-main', Object.values(panes)), sideEl);
-    const layout = [
-      el('div.bc', [
-        (topEl = el('div.bc-top', [el('div.bc-clock', clock), el('div.bc-score', [teamBar(0), scoreEl, teamBar(1)]), M.weather ? el('span.bc-weather', FM.WEATHER[M.weather].label) : null])),
+    put(bcEl,
+        (topEl = el('div.bc-top', [el('div.bc-clock', clock), el('div.bc-score', [teamBar(0), scoreEl, teamBar(1)]), el('span.bc-weather', [kick.time, M.weather ? ` · ${kick.night && M.weather === 'sun' ? 'Ясно' : FM.WEATHER[M.weather].label}` : ''])])),
         el('div.bc-sub', [stakesStrip, projEl]),
         el('div.bc-nav', [tabsEl, splitEl]),
         el('div.bc-bar', [actBox, playBox]),
         setBox,
         bodyEl,
         el('div.bc-timeline', [tlEl, possEl]),
-        commEl,
-      ]),
-      after,
-    ];
+        commEl);
+    const layout = [bcEl, after];
     setTab(tab); drawSplit(); drawLayout();
     activeLive = { finish: () => {
+      setStage(false);
       if (!started) { clearTimeout(liveTimer); keepAwake(false); FM.sound.ambient(false); activeLive = null; matchWaiting = lastPlay; return; }
       M.result(); finish();
     } };
@@ -3735,6 +3825,10 @@
     return weekNote() || 'Цього тижня матчу немає';
   }
   let running = false, contNote = null, topbarEl = null;
+  /** Підказка біля «Продовжити»: зникає сама, щойно змінився день, подія чи список листів. */
+  const noteKey = () => { const S = state.season, ev = FM.season.isOver(S) ? null : curEvent(); return `${S.year}-${S.week}-${curDay()}-${ev ? ev.kind : ''}-${needsAction().length ? 1 : 0}`; };
+  const setNote = (text) => { contNote = text ? { text, key: noteKey() } : null; };
+  const noteText = () => (contNote && contNote.key === noteKey() ? contNote.text : null);
   function contLabel() {
     if (running) return 'Іде час…';
     const n = needsAction().length;
@@ -3748,9 +3842,9 @@
     const unread = FM.market.unread(state);
     const box = el('div.topbar', [
       el('div.tb-date', [el('b', dateLabel()), el('small.muted', nextEventText())]),
-      contNote ? el('small.tb-note', contNote) : null,
+      noteText() ? el('small.tb-note', noteText()) : null,
       el('div.tb-actions', [
-        unread ? el('a.btn.tb-mail', { href: '#inbox', title: 'Непрочитані повідомлення' }, `✉ ${unread}`) : null,
+        unread ? el('a.btn.tb-mail', { href: '#inbox', title: 'Непрочитані повідомлення' }, [FM.icon('inbox'), ` ${unread}`]) : null,
         FM.duo.on(state) ? el('button.btn.tb-duo', { type: 'button', disabled: running || null, title: 'Передати хід другому тренерові', onclick: () => { duoHandoff(); go('duo'); } }, `⇄ ${state.duo.other.manager}`)
           : el('a.btn.tb-hol', { href: '#holiday', title: 'Доручити тижні асистентові' }, 'Відпустка'),
         el('button.btn.primary.tb-cont', { type: 'button', disabled: running || null, title: 'Пробіл', onclick: () => continueGame() }, contLabel()),
@@ -3766,17 +3860,17 @@
     contNote = null;
     if (state.sacked) return go('sacked');
     if (FM.season.isOver(state.season)) return go('fixtures');
-    if (needsAction().length) { contNote = 'Спершу дайте відповідь на листи (або відкладіть їх).'; return location.hash === '#inbox' ? render() : go('inbox'); }
+    if (needsAction().length) { setNote('Спершу дайте відповідь на листи (або відкладіть їх).'); return location.hash === '#inbox' ? render() : go('inbox'); }
     const pl0 = FM.plan.current(W, state);
     if (pl0 && !pl0.nagged && state.season.week === 0 && !FM.plan.progress(W, state, pl0).all) {
       pl0.nagged = true; saveGame();
-      contNote = 'Асистент радить спершу пройти перші кроки. Можна й пропустити — натисніть «Продовжити» ще раз.';
+      setNote('Асистент радить спершу пройти перші кроки. Можна й пропустити — натисніть «Продовжити» ще раз.');
       return location.hash === '#plan' ? render() : go('plan');
     }
     const d = curDay(), ev0 = curEvent();
     if (ev0 && d >= ev0.day) return location.hash === '#fixtures' ? render() : go('fixtures');
     running = true; refreshTopbar();
-    const stop = (route, note) => { running = false; contNote = note || null; saveGame(); if (location.hash === '#' + route) render(); else go(route); };
+    const stop = (route, note) => { running = false; setNote(note); saveGame(); if (location.hash === '#' + route) render(); else go(route); };
     const step = () => {
       if (!running) return;
       const S = state.season;
@@ -3854,7 +3948,7 @@
         const ffp = FM.finance.endSeason(W, state);
         FM.market.news(state, ffp.text, 'club');
         for (const x of FM.finance.seasonEnd(W, state, { table: t, trophies: trophies.length + (champ ? 1 : 0), euro: ['ucl', 'uel', 'uecl'].includes(FM.season.zone(my.league, pos, t.length)) })) FM.market.news(state, x, 'club');
-        if (trophies.length) { state.board.rep = Math.min(100, state.board.rep + 5 * trophies.length); state.board.conf = Math.min(100, state.board.conf + 10); }
+        if (trophies.length) { for (const _ of trophies) FM.board.addRep(state, 5, 'big'); state.board.conf = Math.min(100, state.board.conf + 10); }
         if (champ) addTrophy(null, my.league);
         FM.career.addTrophies(state, state.history[state.history.length - 1].trophies);
         state.duoEnd = { verdict, ffp: ffp.text, league: my.league };
@@ -3874,6 +3968,8 @@
       state.lastReport = { ...main, league: e.league, awards: mainHist && mainHist.awards ? mainHist.awards[e.league] : main.awards, myRetired: [], youth: [], expired: [], golden: false,
         verdict: e.verdict.verdict, prize: e.verdict.prize, ffp: e.ffp, vision: null, ach: [], challenge: null };
       for (const m of main.moves || []) if (m.club === state.clubId) FM.market.news(state, m.up ? `Вітаємо! ${clubName(W.club(m.club))} виходить до ліги «${W.league(m.to).name}».` : `${clubName(W.club(m.club))} вилітає до ліги «${W.league(m.to).name}».`);
+      if ((main.moves || []).some((m) => m.club === state.clubId && !m.up)) FM.board.relegated(W, state, e.verdict);
+      state.lastReport.verdict = e.verdict.verdict;
       if (e.verdict.fired) state.sacked = { reason: e.verdict.verdict, offers: FM.board.jobOffers(W, state, 3, 'end') };
       else { FM.board.initSeason(W, state); state.jobOffers = []; }
       FM.missions.current(W, state);
@@ -3928,7 +4024,7 @@
       if (ok) { acceptOffer(o); quick.sold.push(`${nameOf(p)} (${M(o.fee)})`); } else rejectOffer(o);
     }
     for (const p of W.squad(state.clubId)) if (p.wantsOut) p.wantsOutAck = S.year;
-    for (const t of FM.routine.renewCore(W, state)) FM.market.news(state, t, 'players'); // інакше основа піде безкоштовно
+    for (const t of FM.routine.renewCore(W, state, true)) FM.market.news(state, t, 'players'); // інакше основа піде безкоштовно
     if (FM.tour.pending(W, state)) { if (!tourPick('camp', true).ok) tourPick('home', true); }
     for (const d of FM.finance.autoSign(W, state)) FM.market.news(state, `Асистент підписав спонсора: ${FM.finance.SLOTS[d.slot].label} — ${d.name}.`, 'club');
     if (state.evPending) { const r = FM.events.answer(W, state, 0, nameOf); if (r) FM.market.news(state, '🎲 Асистент вирішив за вас: ' + r, 'club'); }
@@ -3936,7 +4032,7 @@
 
   function quickRun(opts = {}) {
     const S = state.season;
-    if (FM.duo.on(state)) { contNote = 'У грі на двох відпустка й швидкий режим вимкнені: кожен тренер грає свої матчі сам.'; return go('fixtures'); }
+    if (FM.duo.on(state)) { setNote('У грі на двох відпустка й швидкий режим вимкнені: кожен тренер грає свої матчі сам.'); return go('fixtures'); }
     const h = opts.holiday || null;
     const untilWeek = !h ? null : h.until === 'season' ? 999 : h.until === 'window' ? (FM.market.windows(S).map(([a]) => a).find((a) => a > S.week) ?? 999) : h.until === 'match' ? S.week + 1 : S.week + Number(h.until);
     quick = { weeks: 0, w: 0, d: 0, l: 0, stop: null, running: true, start: S.week, holiday: !!h, sold: [] };
@@ -3974,7 +4070,7 @@
   function quickPanel() {
     if (!quick) return null;
     const q = quick;
-    const nm = q.holiday ? '🏖 Відпустка' : '⏩ Швидкий режим';
+    const nm = q.holiday ? 'Відпустка' : 'Швидкий режим';
     return el('div.panel.quick', [el('b', q.running ? `${nm}: зіграно ${q.weeks} тиж. (${q.w} В, ${q.d} Н, ${q.l} П)…` : `${nm}: зіграно ${q.weeks} тиж. — ${q.w} В, ${q.d} Н, ${q.l} П.`),
       q.stop ? el('p', 'Зупинка: ' + q.stop) : null,
       q.sold && q.sold.length ? el('p.muted', 'Асистент продав: ' + q.sold.join(', ') + '.') : null,
@@ -4261,7 +4357,7 @@
     if (state.pressBold && state.pressBold.y === S.year && state.pressBold.w === S.week - 1) {
       const lr = lastLeagueMatch(); delete state.pressBold;
       if (lr && lr.d < 0) { for (const p of W.squad(state.clubId)) p.morale = Math.max(0, (p.morale ?? 60) - 1); if (state.board) state.board.conf = Math.max(0, state.board.conf - 1.5); FM.market.news(state, `Гучні слова на прес-конференції обернулися проти вас: після поразки ${lr.score} газети цитують вас із сарказмом.`, 'club'); }
-      else if (lr && lr.d > 0) { if (state.board) state.board.rep = Math.min(100, state.board.rep + 1); FM.market.news(state, `Слова дотримано: ${lr.score}. Преса пише про «тренера, який відповідає за свої слова».`, 'club'); }
+      else if (lr && lr.d > 0) { FM.board.addRep(state, 1); FM.market.news(state, `Слова дотримано: ${lr.score}. Преса пише про «тренера, який відповідає за свої слова».`, 'club'); }
     }
     // випадкова подія тижня: новина або лист з вибором
     const ev = FM.events.week(W, state, nameOf, genOf);
@@ -4391,7 +4487,7 @@
     const verdict = FM.board.endSeason(W, state);
     const ffp = FM.finance.endSeason(W, state); // фінансовий фейр-плей — за фінансами цього сезону
     FM.market.news(state, ffp.text, 'club');
-    if (trophies.length) { state.board.rep = Math.min(100, state.board.rep + 5 * trophies.length); state.board.conf = Math.min(100, state.board.conf + 10); }
+    if (trophies.length) { for (const _ of trophies) FM.board.addRep(state, 5, 'big'); state.board.conf = Math.min(100, state.board.conf + 10); }
     state.youthBonus = (FM.club.lvl(state, 'youth') - 10) + (FM.club.facilities(W, state.clubId).youth - 10) * 0.8;
     const contracts = FM.market.endSeason(W, state);
     const rep = FM.dev.endSeason(W, state);
@@ -4433,6 +4529,7 @@
     }
     state.lastReport.playoffs = Object.values(po).map((r) => `${r.name}: ${clubName(W.club(r.winner))}`);
     const moves = FM.season.promote(W, S, po);
+    if (moves.some((m) => m.club === state.clubId && !m.up)) FM.board.relegated(W, state, verdict);
     for (const m of moves) {
       const c = W.club(m.club);
       c.income0 = Math.round(c.income0 * (m.up ? 1.4 : 0.72) * 100) / 100;
@@ -4500,6 +4597,7 @@
     FM.nations.ensurePools(W, state); // замість тих, хто завершив кар'єру, — нові гравці збірних
     FM.market.init(W, state);
     FM.club.init(W, state);
+    FM.market.summer(W, state); // сильні гравці без контракту домовилися з клубами ще до старту
     for (const c of W.clubs.values()) delete c.vacancy;
     state.cups = FM.cups.createAll(W, state.season, tables);
     // Суперкубки: чемпіон проти володаря кубка (або віце-чемпіона), Суперкубок УЄФА
@@ -4638,7 +4736,7 @@
           'Час зупиняється, коли потрібне ваше рішення: день матчу, пропозиція за гравця, незадоволений гравець, вибір спонсора, останній день трансферного вікна.',
           'Листи з дією — нагорі «Повідомлень»: прийняти чи відхилити пропозицію, поговорити з гравцем. Будь-який можна відкласти («Пізніше»).',
           'Трансляція: шість швидкостей — від «Дуже повільно» (≈10 хв на матч) до «Дуже швидко» (≈30 с), а також «Лише ключові моменти». Вибір запам’ятовується.',
-          'Небезпечні моменти виділяються, як у FM: смуга «⚡ Небезпечна атака», м’яч летить на полі, потім результат — гол, сейв, штанга, блок чи удар повз (з xG), і трансляція на мить пригальмовує. Режим «Моменти»: лише голи, небезпечні моменти (xG від 0,12, штанги, пенальті), усі удари або без виділення.',
+          'Небезпечні моменти виділяються, як у FM: смуга «Небезпечна атака», м’яч летить на полі, потім результат — гол, сейв, штанга, блок чи удар повз (з xG), і трансляція на мить пригальмовує. Режим «Моменти»: лише голи, небезпечні моменти (xG від 0,12, штанги, пенальті), усі удари або без виділення.',
           '«Відпустка» — асистент сам веде тижні до обраної дати й відповідає на листи за вашими правилами. «Швидкий режим» — те саме, але зупиняється на кожному важливому рішенні.',
           'Клавіші: пробіл — «Продовжити», Esc — назад.',
         ]),
@@ -4646,11 +4744,16 @@
           'Ліги, клуби, гравці, дати народження, позиції, матчі за збірні — реальні (Wikipedia, Wikidata). Чого там немає — згенеровано й позначено «орієнтовно».',
           'Атрибути 1–20, рівень, потенціал, ціни, контракти й зарплати — власна формула: таких відкритих даних немає.',
           'Неточності можна виправити в редакторі (кнопка «Редагувати» в картці гравця чи клубу).',
+          'Портрети й постаті гравців умовні: їхньої зовнішності в базі немає. Форми клубів — спрощені: головні кольори й візерунок.',
         ]),
         sec('Матч', [
           'Сила ліній (атака, контроль, оборона, воротар) — з атрибутів гравців на їхніх позиціях, з урахуванням втоми й настрою.',
           'Щохвилини: хто володіє м\u2019ячем, чи буде момент, чи стане він голом. Хто програє наприкінці — тисне.',
           'У трансляції: пауза, заміни (до 5), зміна підходу, промова в перерві.',
+          'Після голу камера показує автора крупно, а повтор іде з двох точок: з-за воріт і від бровки. Щоб пропустити, натисніть на поле.',
+          'На телефоні матч відкривається на весь екран, рахунок — поверх поля. Поверніть телефон боком, щоб поле стало більшим. Вимкнути можна в налаштуваннях трансляції.',
+          'Час початку гра обирає сама: у будні ввечері, у вихідні від обіду до вечора. Коли темно, грають під прожекторами.',
+          'Якщо 3D гальмує, поставте в налаштуваннях трансляції нижчу якість графіки або поле 2D.',
         ]),
         sec('Тактика', [
           'Сміливіша ментальність — більше моментів у вас і в суперника.',
@@ -4671,8 +4774,9 @@
         sec('Гроші й правління', [
           'Трансферні вікна: перші 4 тижні сезону й тижні 21–24. Вільних агентів можна брати будь-коли.',
           'Купівля: спершу торг із клубом, потім контракт із гравцем; правління стежить за фондом зарплат.',
-          'Правління ставить ціль за силою складу. Довіра падає від поразок і боргів — можуть звільнити.',
-          'Репутація росте від виконаних цілей і трофеїв і відкриває пропозиції від сильніших клубів.',
+          'Правління ставить ціль за силою складу. Довіра падає від поразок і боргів — можуть звільнити. Виліт здебільшого коштує роботи.',
+          'Репутація росте від виконаних цілей і трофеїв і відкриває пропозиції від сильніших клубів. Її межа залежить від рівня клубу: щоб стати відомим, треба трофеї або сильніша команда.',
+          'Клуби ШІ теж підсилюються: багаті купують лідерів інших команд, а сильний вільний агент довго без клубу не сидить.',
         ]),
       ]),
     ];
@@ -4686,13 +4790,13 @@
     const pct = s.p ? Math.round((s.w / s.p) * 100) : 0;
     const ach = state.ach || {};
     return [
-      el('header', [el('h1', state.manager), el('span.muted', `Репутація ${state.board ? state.board.rep : '—'} з 100 · ${C.LIC[c.licence].label}`)]),
+      el('header', [el('h1', state.manager), el('span.muted', `Репутація ${state.board ? Math.round(state.board.rep) : '—'} з 100 · ${C.LIC[c.licence].label}`)]),
       el('div.grid', [
         el('div.panel', [el('h3', 'Навички'), el('ul.attrs', Object.entries(C.CATTRS).map(([k, d]) => el('li', { title: d.hint }, [d.label, el('b.' + attrClass(c.attrs[k]), String(c.attrs[k]))]))),
           el('p.note', 'Навички ростуть з досвідом (кожні 12 матчів) і після курсів ліцензій.')]),
         el('div.panel', [el('h3', 'Ліцензія'), el('p', `${C.LIC[c.licence].label}: ${C.LIC[c.licence].maxLvl > 500 ? 'можна очолити будь-який клуб' : 'клуби з рівнем складу до ' + C.LIC[c.licence].maxLvl}.`),
           c.course ? el('p', `Триває курс на ліцензію ${c.course.lic}: ще ${c.course.left} тиж.`)
-            : next ? el('button.btn', { type: 'button', onclick: () => { const r = C.startCourse(W, state); coachMsg = r.ok ? `Курс почався: ${r.weeks} тижнів. Клуб заплатив ${FM.market.fmtM(r.cost)}` : r.reason; saveGame(); render(); } },
+            : next ? el('button.btn', { type: 'button', onclick: () => { const r = C.startCourse(W, state); coachMsg = r.ok ? `Курс почався: ${FM.count(r.weeks, 'week')}. Клуб заплатив ${FM.market.fmtM(r.cost)}` : r.reason; saveGame(); render(); } },
               `Курс на ліцензію ${next} (${C.LIC[next].weeks} тиж., ${FM.market.fmtM(C.LIC[next].cost)})`) : el('p.muted', 'Найвища ліцензія.'),
           coachMsg ? el('p.muted', coachMsg) : null]),
         el('div.panel', [el('h3', 'Кар’єра'), el('dl.facts', [
@@ -4729,7 +4833,7 @@
     const gk = ps.every((p) => p.roles[0] === 'GK');
     const groups = FM.ATTR_GROUPS[gk ? 'gk' : 'outfield'];
     // значення атрибута, яке бачить тренер: точно — для своїх і розвіданих, інакше — орієнтовно
-    const seen = (p, k) => (known(p) ? p.attrs[k] : p.attrs[k] + fuzz(p, k + 'm', 1));
+    const seen = (p, k) => (p.attrs[k] == null ? null : known(p) ? p.attrs[k] : p.attrs[k] + fuzz(p, k + 'm', 1)); // воротар і польовий мають різні атрибути
     const st = (p) => S.ps[p.id] || [0, 0, 0, 0, 0, 0];
     const rowsNum = [
       ['Вік', (p) => W.age(p), -1], ['Рівень (зірки)', (p) => (known(p) ? p.ca : null), 1, (p) => starsEl(known(p) ? p.ca : p.ca + fuzz(p, 'ca', 8), 'Рівень')],
@@ -4745,12 +4849,12 @@
     for (const [label, f, dir, show] of rowsNum) { const vals = ps.map(f); body.push(tr(label, vals, ps.map((p, i) => (show ? show(p) : vals[i] == null ? '—' : String(vals[i]))), dir)); }
     for (const [g, keys] of groups) {
       body.push(el('tr.group', el('th', { colspan: ps.length + 1 }, g)));
-      for (const k of keys) { const vals = ps.map((p) => seen(p, k)); body.push(tr(FM.ATTRS[k], vals, ps.map((p, i) => (known(p) ? String(vals[i]) : `≈${vals[i]}`)), 1)); }
+      for (const k of keys) { const vals = ps.map((p) => seen(p, k)); body.push(tr(FM.ATTRS[k], vals, ps.map((p, i) => (vals[i] == null ? '—' : known(p) ? String(vals[i]) : `≈${vals[i]}`)), 1)); }
     }
     return [
       el('header', [el('h1', 'Порівняння'), el('button.btn', { type: 'button', onclick: () => { state.compare = []; saveGame(); go('squad'); } }, 'Очистити')]),
       el('div.table-wrap', el('table.compare', [
-        el('thead', el('tr', [el('th', ''), ...ps.map((p) => el('th', [el('a', { href: '#player-' + p.id }, nameOf(p)), el('small.muted', ` ${FM.positions(p)}, ${p.club ? clubName(W.club(p.club)) : 'без клубу'}`)]))])),
+        el('thead', el('tr', [el('th', ''), ...ps.map((p) => el('th', [faceEl(p), el('a', { href: '#player-' + p.id }, nameOf(p)), el('small.muted', ` ${FM.positions(p)}, ${p.club ? clubName(W.club(p.club)) : 'без клубу'}`)]))])),
         el('tbody', body),
       ])),
       el('p.note', 'Найкраще значення в рядку виділено. «≈» — гравця не розвідано, значення приблизне.'),
@@ -4844,7 +4948,7 @@
           el('button.btn.link', { type: 'button', onclick: () => { a.p.wantsOutAck = S.year; done(); } }, 'Пізніше')])]);
       return el('li.act', [el('span', `Вільні спонсорські пакети: ${(a.free || []).map((x) => FM.finance.SLOTS[x].label.toLowerCase()).join(', ')}. Правління просить підписати контракти.`), el('span.offer-btns', [el('a.btn.primary', { href: '#board' }, 'Обрати'),
         el('button.btn.link', { type: 'button', onclick: () => { state.sponsorLater = S.year; done(); } }, 'Пізніше')])]);
-    })), contNote ? el('p.msg-bad', contNote) : null]);
+    })), noteText() ? el('p.msg-bad', noteText()) : null]);
   }
 
 
@@ -4869,7 +4973,7 @@
     const pr = FM.plan.progress(W, state, pl);
     if (pr.all) return null;
     return el('div.panel.plan-card', [
-      el('div.plan-card-head', [el('h3', pl.first ? '📋 Перші кроки в клубі' : '📋 Передсезонна підготовка'), el('b', `${pr.done} з ${pr.total}`)]),
+      el('div.plan-card-head', [el('h3', [FM.icon('plan'), pl.first ? ' Перші кроки в клубі' : ' Передсезонна підготовка']), el('b', `${pr.done} з ${pr.total}`)]),
       el('div.plan-bar', { role: 'progressbar', 'aria-valuemin': '0', 'aria-valuemax': String(pr.total), 'aria-valuenow': String(pr.done) }, el('span', { style: { width: (pr.done / pr.total * 100) + '%' } })),
       pr.next ? el('p', [el('span.muted', 'Наступний крок: '), el('b', pr.next.title)]) : null,
       el('div.actions', [el('a.btn.primary', { href: '#plan' }, 'Відкрити план'), el('button.btn.link', { type: 'button', onclick: () => { pl.hidden = true; saveGame(); render(); } }, 'Сховати з пошти')]),
@@ -5027,7 +5131,7 @@
     const sm = FM.nations.summary(T);
     st.tours = (st.tours || []).concat([{ name: sm.name, winner: sm.winner, ukr: sm.ukr }]);
     FM.market.news(state, `${sm.name}: переможець — ${FM.countries.name(sm.winner)}. Україна: ${sm.ukr}.`, 'intl');
-    if (sm.winner === 'UKR') { state.ach = state.ach || {}; state.ach.euro_ukr = seasonLabel(); if (state.board) state.board.rep = Math.min(100, state.board.rep + 15); }
+    if (sm.winner === 'UKR') { state.ach = state.ach || {}; state.ach.euro_ukr = seasonLabel(); FM.board.addRep(state, 15, 'big'); }
     st.lastTour = sm; delete st.tourney;
   }
   /** Зіграти наступний матч України на турнірі (live — з трансляцією). */
@@ -5043,7 +5147,7 @@
     const done = (r) => {
       FM.nations.recordTour(T, nm, r, FM.rng(`tourpens-${T.seed}-${T.year}`));
       const sc = myK === 0 ? r.score : [r.score[1], r.score[0]], d = sc[0] - sc[1];
-      if (state.board) state.board.rep = Math.max(0, Math.min(100, state.board.rep + (d > 0 ? 2 : d < 0 ? -1 : 0)));
+      FM.board.addRep(state, d > 0 ? 2 : d < 0 ? -1 : 0, 'big');
       FM.market.news(state, `${T.name}, ${nm.label}: Україна — ${FM.countries.name(myK === 0 ? nm.m.b : nm.m.a)} ${sc.join(':')}${nm.m.pens ? ' (пенальті)' : ''}.`, 'intl');
       if (T.winner || (T.stage.UKR && T.stage.UKR !== 'переможець')) finishTourney(); // турнір скінчився або Україна вибула — решту дограє помічник
       saveGame();
@@ -5449,9 +5553,9 @@
         if (row.p <= 1) add('📋', `Після першого туру: ${pos}-е місце. ${pos === 1 ? 'Ідеальний старт!' : ''}`);
         else add(d > 0 ? '⬆️' : d < 0 ? '⬇️' : '➡️', `Таблиця: ${snap.pos}-е → ${pos}-е${d ? ` (${d > 0 ? '+' : ''}${d})` : ''}. ${pos === 1 ? `Відрив від другого — ${(row.pts - (t[1] || row).pts)} очк.` : `До лідера — ${t[0].pts - row.pts} очк.`}`, d > 0 ? 'up' : d < 0 ? 'down' : '');
         const st = FM.drama.streak(S, me.id);
-        if (snap.streak.losses >= 3 && my > th) { add('💪', `Команда відповіла на кризу: перемога після ${snap.streak.losses} поразок поспіль.`, 'up'); drLog('💪', `Кінець кризи: перемога ${my}:${th}${snap.ev ? ' над ' + clubName(W.club(snap.ev.opp)) : ''}.`); }
-        else if (st.wins >= 3) add('📈', `${st.wins} перемоги поспіль.`, 'up');
-        else if (st.unbeaten >= 5) add('📈', `Без поразок: ${st.unbeaten} матчів.`, 'up');
+        if (snap.streak.losses >= 3 && my > th) { add('💪', `Команда відповіла на кризу: перемога після ${snap.streak.losses} ${FM.plural(snap.streak.losses, 'поразки', 'поразок', 'поразок')} поспіль.`, 'up'); drLog('💪', `Кінець кризи: перемога ${my}:${th}${snap.ev ? ' над ' + clubName(W.club(snap.ev.opp)) : ''}.`); }
+        else if (st.wins >= 3) add('📈', `${FM.count(st.wins, 'win')} поспіль.`, 'up');
+        else if (st.unbeaten >= 5) add('📈', `Без поразок: ${FM.count(st.unbeaten, 'match')}.`, 'up');
         else if (st.losses >= 2) add('📉', `${st.losses} поразки поспіль.`, 'down');
         for (const x of FM.drama.milestones(W, S, me.id, m, myK, nameOf, knownHist)) { add(x.icon, x.text, 'gold'); drLog(x.icon, x.text); FM.market.news(state, `${x.icon} ${x.text}`, 'club'); }
       }
@@ -5516,8 +5620,8 @@
     const S = state.season, me = W.club(state.clubId), d = drState();
     let c; try { c = FM.drama.clinch(S, W, me.id); } catch (_) { return; }
     const F = seasonFacts(), lg = W.league(me.league), row = F.row;
-    const rec = `${row.w || 0} перемог, ${row.d || 0} нічиїх, ${row.l || 0} поразок · ${row.pts || 0} очок`;
-    const tops = [F.scorer ? `Бомбардир: ${nameOf(F.scorer.p)} — ${F.scorer.st[1]} голів` : null, F.best ? `Найкращий гравець: ${nameOf(F.best.p)} (середня оцінка ${String(Math.round(F.best.st[3] / F.best.st[0]) / 10).replace('.', ',')})` : null].filter(Boolean);
+    const rec = `${FM.count(row.w || 0, 'win')}, ${FM.count(row.d || 0, 'draw')}, ${FM.count(row.l || 0, 'loss')} · ${FM.count(row.pts || 0, 'point')}`;
+    const tops = [F.scorer ? `Бомбардир: ${nameOf(F.scorer.p)} — ${FM.count(F.scorer.st[1], 'goal')}` : null, F.best ? `Найкращий гравець: ${nameOf(F.best.p)} (середня оцінка ${String(Math.round(F.best.st[3] / F.best.st[0]) / 10).replace('.', ',')})` : null].filter(Boolean);
     const left = c.rem ? `за ${c.rem} ${FM.plural(c.rem, 'тур', 'тури', 'турів')} до фінішу` : 'в останньому турі';
     if (c.champion && !d.cer.champ) {
       d.cer.champ = true; drLog('🏆', `Чемпіонство ${left}!`);
@@ -5531,7 +5635,7 @@
     }
     if (c.relegated && !d.cer.rel) {
       d.cer.rel = true; drLog('⬇️', 'Виліт став неминучим.');
-      ceremony({ kind: 'sad', icon: '🌧', title: 'Виліт', sub: `${clubName(me)} покидає ${lg.name}. Математично шансів більше немає.`, lines: [rec, 'Правління чекає плану на повернення. Вболівальники — характеру в останніх турах.'], btn: 'Тримати удар' });
+      ceremony({ kind: 'sad', icon: '🌧', title: 'Виліт', sub: `${clubName(me)}: виліт із ліги «${lg.name}». Математично шансів більше немає.`, lines: [rec, 'Правління чекає плану на повернення. Вболівальники — характеру в останніх турах.'], btn: 'Тримати удар' });
     }
   }
   /** Повноекранна церемонія: трофей, конфеті в кольорах клубу, фанфари (kind: gold — радість, sad — сум). */
@@ -5542,7 +5646,7 @@
   }
   function showCeremony() {
     const o = cereQ[0]; if (!o || typeof document === 'undefined') return;
-    const me = W.club(state.clubId), cols = (me.colors || ['#ffd54a', '#ffffff']).concat(['#ffd54a', '#ffffff']);
+    const me = W.club(state.clubId), cols = FM.kits.pair(me).concat(['#ffd54a', '#ffffff']);
     const cv = el('canvas.cere-confetti', { 'aria-hidden': 'true' });
     const close = () => { box.remove(); cereQ.shift(); alive = false; if (cereQ.length) showCeremony(); };
     const box = el('div.cere.cere-' + o.kind, { role: 'dialog', 'aria-modal': 'true', 'aria-label': o.title }, [cv,
@@ -5615,7 +5719,7 @@
     const date = ev.kind === 'mid' || ev.kind === 'league' ? FM.season.fixtureDate(S, ev.f) : FM.season.dayDate(S, S.week, ev.day);
     const t = FM.season.table(S, W, opp.league), oppPos = t.findIndex((r) => r.id === opp.id) + 1, row = t[oppPos - 1];
     // місце в таблиці — лише коли вже зіграно хоч тур (до старту всі «на 14-му місці» за алфавітом)
-    const oppInfo = `${opp.league === c.league ? '' : W.league(opp.league).name + ', '}${oppPos && row && row.p ? `${oppPos}-е місце, ${row.pts} ${FM.plural(row.pts, 'очко', 'очки', 'очок')}` : ''}`;
+    const oppInfo = [opp.league === c.league ? '' : W.league(opp.league).name, oppPos && row && row.p ? `${oppPos}-е місце, ${row.pts} ${FM.plural(row.pts, 'очко', 'очки', 'очок')}` : ''].filter(Boolean).join(', ');
     const out = W.club(c.id).players.filter((id) => banned(id) || W.player(id).injury > 0).map((id) => nameOf(W.player(id)) + (W.player(id).injury ? ` (травма, ${W.player(id).injury} тиж.)` : ' (дискв.)'));
     const derby = ev.kind !== 'friendly' && FM.rivals.derby(W, state.clubId, opp.id);
     const play = (live) => (ev.kind === 'cup' ? playMyCup(live) : ev.kind === 'friendly' ? playPreFriendly(live) : playMyMatch(live));
@@ -5642,7 +5746,7 @@
       el('div.actions', [
         el('button.btn.primary', { type: 'button', onclick: () => play(true) }, 'Грати з трансляцією'),
         el('button.btn', { type: 'button', onclick: () => play(false) }, 'Одразу результат'),
-        el('button.btn', { type: 'button', title: 'Тижні граються самі; зупинка, коли потрібне ваше рішення', onclick: () => quickRun() }, '⏩ Швидкий режим'),
+        el('button.btn', { type: 'button', title: 'Тижні граються самі; зупинка, коли потрібне ваше рішення', onclick: () => quickRun() }, [FM.icon('next'), ' Швидкий режим']),
         el('a.btn', { href: '#holiday' }, '🏖 Відпустка'),
       ]),
       later.length ? el('p.note', ['Далі цього тижня: ', later.map((e) => `${DAY_UK[e.day]} — ${eventTitle(e)}: ${clubName(W.club(e.opp))} (${e.home ? 'вдома' : 'на виїзді'})`).join('; '), '.']) : null,
@@ -5878,18 +5982,20 @@
   function screenEditClub(id) {
     const c = W.club(id);
     if (!c) return [el('p', 'Клуб не знайдено.')];
-    const d = { name: c.name, nameEn: c.nameEn, code: c.code, stadium: c.stadium || '', capacity: c.capacity || '', founded: c.founded || '', c1: c.colors[0] || '#cccccc', c2: c.colors[1] || '#333333' };
+    const d = { name: c.name, nameEn: c.nameEn, code: c.code, stadium: c.stadium || '', capacity: c.capacity || '', founded: c.founded || '', c1: FM.kits.pair(c)[0], c2: FM.kits.pair(c)[1] };
+    const c0 = [d.c1, d.c2];
     const field = (label, key, type = 'text', extra = {}) => el('div.field', [el('label', { for: 'c-' + key }, label),
       el('input', { id: 'c-' + key, type, value: d[key], ...extra, oninput: (e) => { d[key] = e.target.value; if (key === 'c1' || key === 'c2' || key === 'code') drawBadge(); } })]);
     const badgeBox = el('div');
-    const drawBadge = () => badgeBox.replaceChildren(badge({ ...c, code: d.code.toUpperCase().slice(0, 4), colors: [d.c1, d.c2] }, true));
+    const drawBadge = () => badgeBox.replaceChildren(badge({ ...c, code: d.code.toUpperCase().slice(0, 4), colors: [d.c1, d.c2], kitOwn: true }, true));
     drawBadge();
     const save = () => {
       Object.assign(c, {
         name: d.name.trim() || c.name, nameEn: d.nameEn.trim() || c.nameEn, code: (d.code.trim() || c.code).toUpperCase().slice(0, 4),
         stadium: d.stadium.trim() || null, capacity: d.capacity === '' ? null : clampInt(d.capacity, 100, 150000),
-        founded: d.founded === '' ? null : clampInt(d.founded, 1850, 2026), colors: [d.c1, d.c2], edited: true,
+        founded: d.founded === '' ? null : clampInt(d.founded, 1850, 2026), edited: true,
       });
+      if (d.c1 !== c0[0] || d.c2 !== c0[1]) Object.assign(c, { colors: [d.c1, d.c2], kitOwn: true }); // свої кольори замість справжньої форми
       saveGame(); go(id === state.clubId ? 'overview' : 'club-' + id);
     };
     return [
@@ -5902,7 +6008,7 @@
       el('div.actions', [
         el('button.btn.primary', { type: 'button', onclick: save }, 'Зберегти'),
         el('button.btn', { type: 'button', onclick: () => go(id === state.clubId ? 'overview' : 'club-' + id) }, 'Скасувати'),
-        el('button.btn', { type: 'button', onclick: () => { W.resetClub(id, ['name', 'nameEn', 'code', 'stadium', 'capacity', 'founded', 'colors']); delete c.edited; saveGame(); render(); } }, 'Повернути реальні дані'),
+        el('button.btn', { type: 'button', onclick: () => { W.resetClub(id, ['name', 'nameEn', 'code', 'stadium', 'capacity', 'founded', 'colors']); delete c.edited; delete c.kitOwn; saveGame(); render(); } }, 'Повернути реальні дані'),
       ]),
     ];
   }
@@ -6020,7 +6126,7 @@
     const M = FM.missions.current(W, state);
     if (!M.list.length) return null;
     const ico = { open: '◻', done: '✅', failed: '✖' };
-    return el('div.panel.missions', [el('h3', ['🎯 Місії тижня', el('small.muted', ` · виконано за кар’єру: ${state.missionsDone || 0}`)]),
+    return el('div.panel.missions', [el('h3', [FM.icon('awards'), ' Місії тижня', el('small.muted', ` · виконано за кар’єру: ${state.missionsDone || 0}`)]),
       el('ul.plain', M.list.map((m) => el('li.m-' + m.state, [ico[m.state] + ' ', el('b', m.text), el('span.muted', ` — нагорода: ${m.reward}`)])))]);
   }
   function academyCard() {

@@ -78,3 +78,25 @@ test('доручення «Контракти основи»: продовжує
   if (vet) assert.strictEqual(vet.contract, y, 'ветерана за 32 — рішення за тренером');
   if (sq.length > 16) assert.strictEqual(sub.contract, y, 'запасний — рішення за тренером');
 });
+
+test('асистент продовжує основу до того, як контракт сплине, й не роздуває зарплатний фонд', () => {
+  const W = FM.createWorld(db);
+  const club = [...W.clubs.values()].find((c) => c.nameEn === 'Dynamo Kyiv');
+  const state = { clubId: club.id, season: FM.season.create(W, 'core'), deleg: { core: true } };
+  FM.market.init(W, state); FM.board.initSeason(W, state);
+  const y = state.season.year;
+  const core = W.squad(club.id).filter((p) => (W.age(p) ?? 25) <= 30).sort((a, b) => b.ca - a.ca).slice(0, 3);
+  for (const p of W.squad(club.id)) p.contract = y + 4;
+  for (const p of core) p.contract = y + 1; // спливає цього літа
+  club.wageBudget = FM.market.wageBill(W, club.id) * 2;
+  FM.routine.delegateWeek(W, state);
+  assert.ok(core.every((p) => p.contract > y + 1), core.map((p) => p.contract).join(' '));
+  FM.market.endSeason(W, state);
+  assert.ok(core.every((p) => p.club === club.id), 'основа лишилася в клубі');
+  // фонд вичерпано: асистент попереджає один раз, а не платить без міри
+  for (const p of core) p.contract = y + 1;
+  club.wageBudget = Math.round(FM.market.wageBill(W, club.id) * 0.8);
+  const news = FM.routine.delegateWeek(W, state);
+  assert.ok(core.every((p) => p.contract === y + 1) && news.filter((t) => /зарплатний фонд/.test(t)).length === 3);
+  assert.strictEqual(FM.routine.delegateWeek(W, state).filter((t) => /зарплатний фонд/.test(t)).length, 0);
+});

@@ -43,16 +43,34 @@ test('детальний рушій: однакове зерно — однак�
 test('детальний рушій: реалістична статистика і перевага сильнішого', () => {
   const N = 20;
   let goals = 0, shots = 0, strongW = 0, strongG = 0, weakG = 0;
+  const role = {}; let most = 0, gkBest = 0;
+  const count = (r) => {
+    let top = 0;
+    for (const x of r.ratings) {
+      const q = role[x.role] = role[x.role] || { min: 0, sh: 0, rat: 0, n: 0 };
+      q.min += x.st.min; q.sh += x.st.shots; q.rat += x.rating; q.n++; top = Math.max(top, x.st.shots);
+    }
+    most += top;
+    if ([...r.ratings].sort((a, b) => b.rating - a.rating)[0].role === 'GK') gkBest++;
+  };
   for (let i = 0; i < N; i++) {
     const r = play('Coventry City', 'Hull City', 'eq' + i);
     goals += r.score[0] + r.score[1]; shots += r.stats[0].shots + r.stats[1].shots;
     const s = play('Arsenal', 'Hull City', 'st' + i);
     strongG += s.score[0]; weakG += s.score[1]; if (s.score[0] > s.score[1]) strongW++;
+    count(r); count(s);
   }
   assert.ok(goals / N > 1.4 && goals / N < 4.6, `голів за матч ${goals / N}`);
   assert.ok(shots / N > 15 && shots / N < 45, `ударів за матч ${shots / N}`);
   assert.ok(strongW / N >= 0.6, `сильніший виграв ${strongW} з ${N}`);
   assert.ok(strongG > weakG * 1.8, `${strongG} проти ${weakG}`);
+  // б'є не лише центр атаки, воротарям оцінок не завищують
+  const per90 = (r) => role[r].sh / role[r].min * 90, avg = (r) => role[r].rat / role[r].n;
+  assert.ok(per90('ST') < 8, `ударів нападника за матч ${per90('ST').toFixed(1)}`);
+  assert.ok(per90('W') > 1.1, `ударів вінгера за матч ${per90('W').toFixed(1)}`);
+  assert.ok(most / (2 * N) < 10, `найбільше ударів в одного гравця ${(most / (2 * N)).toFixed(1)}`);
+  assert.ok(avg('GK') > 6.3 && avg('GK') < 7.2, `середня оцінка воротаря ${avg('GK').toFixed(2)}`);
+  assert.ok(gkBest <= 2 * N * 0.35, `воротар найкращий у ${gkBest} матчах із ${2 * N}`);
 });
 
 test('класичний рушій лишився для решти ліг', () => {

@@ -113,7 +113,7 @@
     const from = p.club ? W.clubLevel(p.club) : 0;
     const gap = from - W.clubLevel(buyerId); // наскільки новий клуб слабший
     if (gap > 28) return null;
-    let k = p.club ? 1.15 : 1; // за перехід — надбавка
+    let k = p.club ? 1.15 : Math.max(0.45, 1 - 0.025 * (p.idle || 0)); // за перехід — надбавка; без клубу вимоги щотижня меншають
     if (gap > 8) k *= 1 + (gap - 8) * 0.03;
     if (gap < -10) k *= 0.95; // у сильніший клуб — охочіше
     return Math.round(base * k * (FM.career ? FM.career.negFor(buyerId) : 1) * (FM.agents ? FM.agents.greed(p) : 1));
@@ -124,9 +124,9 @@
     if (!p.club && p.ca < 100) return null;
     if (p.value < 3 && p.ca < 115) return null;
     const R = FM.rng(`rival-${state.season.seed}-${state.season.week}-${p.id}`);
-    if (!R.chance(0.4)) return null;
-    const me = state.clubId, lvl = W.clubLevel(me);
-    const cands = [...W.clubs.values()].filter((c) => c.id !== me && c.id !== p.club && W.clubLevel(c.id) >= lvl - 8 && c.balance >= (p.club ? askingPrice(W, p, state.season) : 0));
+    if (!R.chance(!p.club && p.ca >= 140 ? 0.8 : 0.4)) return null; // за зірку без клубу б'ються майже завжди
+    const me = state.clubId, lvl = Math.max(W.clubLevel(me) - 8, p.club ? 0 : p.ca - 30);
+    const cands = [...W.clubs.values()].filter((c) => c.id !== me && c.id !== p.club && W.clubLevel(c.id) >= lvl && c.balance >= (p.club ? askingPrice(W, p, state.season) : 0));
     if (!cands.length) return null;
     const c = R.pick(cands);
     const d = wageDemand(W, p, c.id);
@@ -213,7 +213,7 @@
     p.contract = state.season.year + years;
     p.boughtSeason = state.season.year; p.boughtWeek = state.season.week;
     if (buyerId === state.clubId && from !== state.clubId && FM.dressing && FM.dressing.onArrive) { const t = FM.dressing.onArrive(W, state, p); if (t) news(state, t, 'players'); }
-    delete p.listed; delete p.free;
+    delete p.listed; delete p.free; delete p.idle;
     p.value = FM.marketValue(p.ca, W.age(p) ?? 24, buyer.league, p.pa);
     state.transfers = (state.transfers || []).concat([{ s: state.season.year, w: state.season.week, p: p.id, from: from || null, to: buyerId, fee }]).slice(-300);
     state.offers = (state.offers || []).filter((o) => o.pid !== p.id);
@@ -275,17 +275,112 @@
     p.free = true; delete p.listed;
   }
 
-  /** Наскільки слабка позиція в клубі: найгірший з основних на ролі. */
-  function weakestRole(W, clubId) {
-    const sq = W.squad(clubId);
-    const need = { GK: 1, CB: 2, FB: 2, DM: 1, CM: 2, AM: 1, W: 2, ST: 1 };
-    let worst = null;
-    for (const [r, n] of Object.entries(need)) {
-      const best = sq.filter((p) => p.roles.includes(r) && !p.injury).map((p) => p.ca).sort((a, b) => b - a);
-      const v = best.length >= n ? best[n - 1] : 0;
-      if (!worst || v < worst.v) worst = { role: r, v };
+  // ---------------- Клуби ШІ: потреби, гроші, вибір гравців ----------------
+  const XI_NEED = { GK: 1, CB: 2, FB: 2, DM: 1, CM: 2, AM: 1, W: 2, ST: 1 };
+  /** Рівень основи на кожній ролі: найслабший з тих, хто виходить у старті (0 — нікого). fit — без травмованих. */
+  function roleLevels(W, clubId, fit) {
+    const sq = W.squad(clubId), out = {};
+    for (const [r, n] of Object.entries(XI_NEED)) {
+      const best = sq.filter((p) => p.roles.includes(r) && !(fit && p.injury)).map((p) => p.ca).sort((a, b) => b - a);
+      out[r] = best.length >= n ? best[n - 1] : 0;
     }
+    return out;
+  }
+  /** Найслабша позиція клубу. */
+  function weakestRole(W, clubId) {
+    const lv = roleLevels(W, clubId, true);
+    let worst = null;
+    for (const r of Object.keys(XI_NEED)) if (!worst || lv[r] < worst.v) worst = { role: r, v: lv[r] };
     return worst;
+  }
+  const HALF_YEAR = 26; // тижнів
+  /** Запас клубу на рахунку: 1 — піврічний дохід, менше нуля — борги. */
+  const reserve = (c) => (c.balance || 0) / ((c.income0 || 1) * HALF_YEAR);
+  /** Зарплатний фонд, який потягне клуб ШІ, тис. € на тиждень: із запасом на рахунку — більший, з боргами — менший. */
+  function wageLimit(c) {
+    const q = Math.max(-0.5, Math.min(1, reserve(c)));
+    return (c.income0 || 1) * 1000 * (0.95 + (q > 0 ? 0.3 : 0.2) * q);
+  }
+  /** Скільки ще зарплат можна додати, не вилізши за фонд. */
+  const wageRoom = (W, c) => wageLimit(c) - wageBill(W, c.id);
+
+  /**
+   * Чи готовий лідер змінити клуб цього сезону: у сильнішу команду — охоче, у рівну — зрідка, у значно слабшу — ні.
+   * Настрій сталий на весь сезон; контракт, що спливає, розв'язує руки. gap — наскільки покупець сильніший.
+   */
+  function wantsMove(p, gap, S) {
+    if (gap < -6 || (p.joined && S.year - p.joined[0] < 2)) return false; // щойно перейшов — не йде знову
+    const last = (p.contract || S.year + 9) - S.year - 1 <= 0;
+    return hashN(p.id + 'move' + S.year) < Math.max(0.1, Math.min(0.6, 0.12 + gap * 0.025)) + (last ? 0.25 : 0);
+  }
+
+  /**
+   * Найвигідніша покупка клубу ШІ — { p, ask, wage } або null.
+   * role — залатати одну позицію; без ролі — підсилити основу там, де виграш найбільший (великий трансфер).
+   * pool — гравці, яких можна купити; levels — сила клубів на цей тиждень.
+   */
+  function pickSigning(W, state, c, pool, levels, R, { role = null, cash, room }) {
+    const S = state.season, lvl = levels.get(c.id), have = roleLevels(W, c.id, !!role);
+    let best = null;
+    for (const p of pool) {
+      const r = p.roles[0];
+      if (p.club === c.id || (role && r !== role)) continue;
+      const age = W.age(p) ?? 24;
+      const base = role ? have[r] : Math.max(have[r], lvl - 4);
+      const gain = p.ca + (p.pa - p.ca) * 0.3 - Math.max(0, age - 27) * 2 - base;
+      if (role) { if (p.ca <= base + 4 || p.ca > lvl + 8) continue; }
+      else if (gain < 5 || p.ca < lvl - 2 || !wantsMove(p, lvl - levels.get(p.club), S)) continue;
+      if (best && gain <= best.score) continue; // навіть безкоштовно не краще
+      const ask = askingPrice(W, p, S);
+      if (ask > cash) continue;
+      const score = gain - (12 * ask) / cash + R.range(0, 3) - 3; // дорогий — лише якщо справді підсилить
+      if (best && score <= best.score) continue;
+      const wage = wageDemand(W, p, c.id);
+      if (wage == null || wage > room || !clubResponse(W, p, ask, c.id, S).ok) continue;
+      best = { p, ask, wage, score };
+    }
+    return best;
+  }
+
+  /**
+   * Вільні агенти шукають клуб: обирають найсильнішу команду, де гратимуть і де потягнуть їхню зарплату.
+   * chance(p) — імовірність, що гравець визначиться саме цього тижня (решта ще думає — тож і людина може встигнути).
+   */
+  function placeFree(W, state, R, chance) {
+    const human = (id) => (FM.duo ? FM.duo.human(state, id) : id === state.clubId);
+    const free = [...W.players.values()].filter((p) => p.free && !p.club && !p.retired).sort((a, b) => b.ca - a.ca).slice(0, 200);
+    if (!free.length) return [];
+    const info = [...W.clubs.values()].filter((c) => !human(c.id)).map((c) => ({ c, lvl: W.clubLevel(c.id), room: wageRoom(W, c), have: null,
+      save: Math.max(0, (c.balance || 0) * 1000) / 200 })); // зірка без суми за перехід: заощаджене можна вкласти в її зарплату (на чотири роки)
+    const signed = [], mine = W.club(state.clubId).league;
+    for (const p of free) {
+      if (!R.chance(chance(p))) continue;
+      // наскільки слабшу команду готовий обрати: зірці клубів мало, решті є з чого вибирати; що довше без клубу, то скромніші вимоги
+      const reach = p.ca >= 140 ? 26 + (p.idle || 0) * 0.5 : p.ca >= 110 ? 10 + (p.idle || 0) * 0.4 : 3;
+      let best = null;
+      for (const x of info) {
+        if (x.c.players.length >= 30 || p.ca < x.lvl - 9 || p.ca > x.lvl + reach) continue;
+        const score = x.lvl + R.range(0, 10) - (x.c.players.length >= 27 ? 5 : 0);
+        if (best && score + 8 <= best.score) continue;
+        x.have = x.have || roleLevels(W, x.c.id);
+        const s2 = score + (x.have[p.roles[0]] < p.ca ? 8 : 0); // є місце в основі
+        if (best && s2 <= best.score) continue;
+        const wage = wageDemand(W, p, x.c.id);
+        if (wage == null || wage > x.room + (p.ca >= 140 ? x.save : 0)) continue;
+        best = { x, wage, score: s2 };
+      }
+      if (!best) continue;
+      const { x, wage } = best;
+      complete(W, state, p, x.c.id, 0, wage, (W.age(p) ?? 24) >= 31 ? 1 + R.int(2) : 2 + R.int(3));
+      x.room -= wage; x.have = null;
+      signed.push(p);
+      if (p.ca >= 155 || (x.c.league === mine && p.ca >= x.lvl)) news(state, `Вільний агент ${p.name} підписав контракт із клубом ${x.c.name}.`, 'transfers');
+    }
+    return signed;
+  }
+  /** Початок сезону: більшість сильних гравців без контракту домовилася з новими клубами ще навесні. */
+  function summer(W, state) {
+    return placeFree(W, state, FM.rng(`summer-${state.season.seed}`), (p) => (p.ca >= 130 ? 0.6 : 0.3));
   }
 
   /**
@@ -391,7 +486,11 @@
       // клуби ШІ виставляють старших не основних гравців — їх дешевше продати
       if (!second && windows(S).some(([a]) => S.week === a)) for (const c of clubs) {
         if (human(c.id)) continue;
-        for (const p of W.squad(c.id)) if ((W.age(p) ?? 24) >= 31 && rankInClub(W, p) >= 8 && !p.loan) p.listed = true;
+        const sq = W.squad(c.id).filter((p) => !p.loan);
+        for (const p of sq) if ((W.age(p) ?? 24) >= 31 && rankInClub(W, p) >= 8) p.listed = true;
+        // у боргах — продають трьох найдорожчих за зарплатою, крім двох головних зірок; понад зарплатний фонд — трьох запасних
+        const debt = c.balance < 0;
+        if (debt || wageRoom(W, c) < 0) for (const p of sq.filter((x) => rankInClub(W, x) >= (debt ? 2 : 11)).sort((a, b) => (b.wage || 0) - (a.wage || 0)).slice(0, 3)) p.listed = true;
       }
       // зимова «паніка»: аутсайдери (нижні 4 місця) купують охочіше й переплачують
       const panic = new Set();
@@ -408,45 +507,44 @@
         complete(W, state, p, c.id, ask, wd, 3 + R.int(2));
         news(state, `Вас випередили: ${p.name} з вашого шортлиста переходить з ${from.name} до ${c.name} за ${fmtM(ask)}.`, 'transfers');
       }
-      // клуби ШІ латають слабкі позиції: беруть молодших, бережуть бюджет і фонд зарплат
-      if (!second) for (const c of clubs) {
-        const scared = panic.has(c.id);
-        if (human(c.id) || !R.chance((deadline ? 0.3 : 0.12 * wf) * (scared ? 2.5 : 1)) || c.balance < 0.5) continue;
-        const weak = weakestRole(W, c.id);
-        if (!weak) continue;
-        const lvl = W.clubLevel(c.id);
-        const room = (c.income0 || 1) * 1000 * 0.95 - wageBill(W, c.id); // скільки ще можна платити зарплат
-        const cands = [...W.players.values()].filter((p) => p.club && p.club !== c.id && !human(p.club) && !p.retired && !p.loan
-          && p.roles[0] === weak.role && p.ca > weak.v + 4 && p.ca <= lvl + 12 && (W.age(p) ?? 24) <= 31);
-        let best = null;
-        const score = (p, ask) => p.ca + (p.pa - p.ca) * 0.3 - Math.max(0, (W.age(p) ?? 24) - 27) * 2 - ask * 0.5;
-        for (const p of cands) {
-          const ask = askingPrice(W, p, S);
-          if (ask > c.balance * (scared ? 0.8 : 0.5) || clubResponse(W, p, ask, c.id, S).ok !== true) continue;
-          const wd = wageDemand(W, p, c.id);
-          if (wd == null || wd > room + (W.squad(c.id).filter((x) => x.roles[0] === weak.role).length > 3 ? 0 : room * 0.2)) continue;
-          if (!best || score(p, ask) > score(best.p, best.ask)) best = { p, ask };
-        }
-        if (best) {
-          const wage = Math.round(wageDemand(W, best.p, c.id) * (scared ? 1.15 : 1));
-          const from = W.club(best.p.club);
-          const fee = Math.round(best.ask * (scared ? 1.15 : 1) * 20) / 20; // у паніці переплачують
-          complete(W, state, best.p, c.id, fee, wage, 2 + R.int(3));
-          if (scared && c.league === W.club(state.clubId).league) news(state, `Паніка: ${c.name}, що бореться за виживання, переплачує за ${best.p.name} — ${fmtM(fee)}.`, 'transfers');
-          else if (best.ask >= 20 || c.league === W.club(state.clubId).league || from.league === W.club(state.clubId).league) {
-            news(state, `Трансфер: ${best.p.name} — з ${from.name} до ${c.name} за ${fmtM(best.ask)}.`);
+      // клуби ШІ латають слабкі позиції, а ті, що мають запас грошей, підсилюють основу лідерами інших команд
+      if (!second) {
+        const pool = [...W.players.values()].filter((p) => p.club && !human(p.club) && !p.retired && !p.loan && (W.age(p) ?? 24) <= 31);
+        const levels = new Map(clubs.map((c) => [c.id, W.clubLevel(c.id)]));
+        const myLeague = W.club(state.clubId).league;
+        const buy = (c, x, scared) => {
+          const from = W.club(x.p.club), k = scared ? 1.15 : 1; // у паніці переплачують
+          const fee = Math.round(x.ask * k * 20) / 20;
+          complete(W, state, x.p, c.id, fee, Math.round(x.wage * k), 2 + R.int(3));
+          if (scared && c.league === myLeague) news(state, `Паніка: ${c.name}, що бореться за виживання, переплачує за ${x.p.name} — ${fmtM(fee)}.`, 'transfers');
+          else if (fee >= 40 || c.league === myLeague || from.league === myLeague) news(state, `Трансфер: ${x.p.name} — з ${from.name} до ${c.name} за ${fmtM(fee)}.`);
+        };
+        for (const c of clubs) {
+          if (human(c.id) || c.balance < Math.max(0.05, (c.income0 || 0.1) * 2)) continue;
+          const scared = panic.has(c.id), q = reserve(c);
+          if (R.chance((deadline ? 0.3 : 0.12 * wf) * (scared ? 2.5 : 1))) {
+            const weak = weakestRole(W, c.id);
+            const x = pickSigning(W, state, c, pool, levels, R, { role: weak.role, cash: c.balance * (scared ? 0.8 : 0.5), room: wageRoom(W, c) });
+            if (x) buy(c, x, scared);
+          }
+          // запас більший за третину піврічного доходу — час купувати лідера
+          if (q > 0.33 && c.players.length < 32 && R.chance((deadline ? 0.3 : 0.3 * wf) * Math.min(1.5, q))) {
+            const x = pickSigning(W, state, c, pool.filter((p) => p.ca >= levels.get(c.id) - 2), levels, R, { cash: c.balance * 0.75, room: wageRoom(W, c) });
+            if (x) buy(c, x, false);
           }
         }
       }
     }
     if (second) return;
     ensureKeepers(W, state, R);
-    // вільні агенти: клуби з малим складом підписують будь-коли
+    // вільні агенти: сильні обирають клуб самі, решту будь-коли підписують команди з малим складом
+    placeFree(W, state, R, (p) => (p.ca >= 140 ? 0.3 : 0.15) * (open ? 1 : 0.6));
     const free = [...W.players.values()].filter((p) => p.free && !p.club && !p.retired);
+    for (const p of free) p.idle = (p.idle || 0) + 1; // скільки тижнів без клубу
     for (const c of clubs) {
       if (human(c.id) || c.players.length >= 22 || !free.length) continue;
       const lvl = W.clubLevel(c.id);
-      const pick = free.filter((p) => p.ca <= lvl + 5).sort((a, b) => b.ca - a.ca)[0];
+      const pick = free.filter((p) => p.ca <= lvl + 3).sort((a, b) => b.ca - a.ca)[0];
       if (!pick) continue;
       complete(W, state, pick, c.id, 0, fairWage(pick.value, c.league), 1 + R.int(2));
       free.splice(free.indexOf(pick), 1);
@@ -493,7 +591,8 @@
       if (FM.duo ? FM.duo.human(state, c.id) : c.id === state.clubId) continue;
       let gk = W.squad(c.id).filter((p) => p.roles[0] === 'GK').length;
       while (gk < 2) {
-        const free = [...W.players.values()].filter((p) => p.free && !p.club && !p.retired && p.roles[0] === 'GK').sort((a, b) => b.ca - a.ca)[0];
+        const top = W.clubLevel(c.id) + 8; // зірковий воротар до аутсайдера не піде
+        const free = [...W.players.values()].filter((p) => p.free && !p.club && !p.retired && p.roles[0] === 'GK' && p.ca <= top).sort((a, b) => b.ca - a.ca)[0];
         if (free) complete(W, state, free, c.id, 0, fairWage(free.value, c.league), 1 + R.int(2));
         else if (FM.dev) { const y = FM.dev.makeYouth(W, c.id, R, state.season.year, 'GK'); y.contract = state.season.year + 3; y.wage = fairWage(y.value, c.league); }
         else break;
@@ -507,19 +606,62 @@
     const S = state.season;
     const out = { expired: [], renewed: 0, returned: returnLoans(W, state) };
     const R = FM.rng(`contracts-${S.seed}`);
+    const human = (id) => (FM.duo ? FM.duo.human(state, id) : id === state.clubId);
+    // хто живе не за статками, той пропонує нові контракти дешевше: зарплати ліг не відриваються від доходів
+    const thrift = new Map([...W.clubs.values()].map((c) => [c.id, Math.pow(Math.max(0.7, Math.min(1, wageLimit(c) / Math.max(1, wageBill(W, c.id)))), 1.5)]));
     for (const p of [...W.players.values()]) {
-      if (!p.club || p.retired || (p.contract || 0) > S.year + 1) continue;
+      if (!p.club || p.retired) continue;
+      if (!human(p.club)) delete p.listed; // нове літо — нові списки на продаж
+      if ((p.contract || 0) > S.year + 1) continue;
       const mine = p.club === state.clubId;
       const age = W.age(p) ?? 24;
-      const keep = !mine && rankInClub(W, p) < 22 && age <= 32 && R.chance(0.8);
-      if (keep) { p.contract = S.year + 1 + 1 + R.int(age <= 27 ? 4 : 2); p.wage = Math.round(Math.max(p.wage || 0, fairWage(p.value, W.club(p.club).league))); out.renewed++; continue; }
+      if (!mine && R.chance(keepChance(W, p, age))) {
+        p.contract = S.year + 1 + 1 + R.int(age <= 27 ? 4 : age <= 32 ? 2 : 1);
+        // новий контракт — за нинішньою ціною: хто здав, тому платять менше, а ветеранові — тим паче
+        const fair = fairWage(p.value, W.club(p.club).league), was = p.wage || 0;
+        p.wage = Math.max(1, Math.round((was > fair ? fair + (was - fair) * (age >= 30 ? 0.3 : 0.6) : fair) * thrift.get(p.club)));
+        out.renewed++; continue;
+      }
       out.expired.push(p);
       p.lastClub = p.club;
       W.move(p.id, null);
       p.free = true; delete p.listed;
       if (mine) news(state, `${p.name}: контракт закінчився, гравець пішов вільним агентом.`);
     }
+    for (const c of W.clubs.values()) if (!human(c.id)) invest(W, c, R);
+    indexIncome(W);
     return out;
+  }
+  /** Телеконтракти й спонсори ліги ростуть слідом за зарплатами (до 6% на рік) — інакше за кілька сезонів купувати стає ні за що. */
+  function indexIncome(W) {
+    for (const l of W.db.leagues) {
+      const cs = W.clubsOf(l.id).filter((c) => c.income0 != null);
+      const bill = cs.reduce((s, c) => s + wageBill(W, c.id), 0) / 1000, inc = cs.reduce((s, c) => s + c.income0, 0);
+      const k = Math.max(1, Math.min(1.06, (bill * 1.12) / Math.max(0.001, inc)));
+      for (const c of cs) {
+        c.income0 = Math.round(c.income0 * k * 10000) / 10000;
+        if (c.wageBudget) c.wageBudget = Math.round(c.wageBudget * k);
+      }
+    }
+  }
+  /** Чи продовжить клуб ШІ контракт: лідерів тримають міцно, запасних і надто дорогих відпускають. */
+  function keepChance(W, p, age) {
+    const c = W.club(p.club), rank = rankInClub(W, p);
+    if (rank >= 22) return 0;
+    let k = rank < 8 ? 0.93 : rank < 14 ? 0.86 : 0.74;
+    if (age > 32) k = rank < 14 ? k * (age <= 34 ? 0.75 : 0.45) : 0;
+    if (rank < 3 && p.ca > W.clubLevel(c.id) + 16) k -= 0.12; // переріс команду
+    if (rank >= 8 && c.balance < 0) k -= 0.3;
+    return Math.max(0, k);
+  }
+  /** Надлишок грошей клуб ШІ вкладає в академію, базу й стадіон — рахунок не росте без кінця. */
+  function invest(W, c, R) {
+    const spare = c.balance - (c.income0 || 1) * HALF_YEAR * 0.8;
+    if (spare <= 0) return;
+    c.balance = Math.round((c.balance - spare * 0.7) * 100) / 100;
+    if (!FM.club || spare < (c.income0 || 1) * 8) return;
+    const f = FM.club.facilities(W, c.id), k = f.youth <= f.training ? 'youth' : 'training';
+    if ((f.ai || 0) < 3 && f[k] < 20 && R.chance(0.5)) { f[k]++; f.ai = (f.ai || 0) + 1; }
   }
 
   /** Продовжити контракт свого гравця. */
@@ -536,6 +678,6 @@
   }
 
   FM.market = { windows, valuesWeek, rumoursWeek, WINDOWS, NEWS_CATS, newsCat, unread, rival, agentFee, clauseDiscount, loanable, loanFee, loanIn, loanOffers, returnLoans, scouts, hireScout, scoutWage, scoutAccuracy, ensureKeepers, init, fairWage, wageBill, windowOpen, nextWindow, askingPrice, clubResponse, wageDemand, playerResponse,
-    complete, release, releaseCost, weekly, endSeason, renewDemand, renew, rankInClub, news, fmtM, WINDOWS };
+    complete, release, releaseCost, weekly, endSeason, summer, placeFree, wageRoom, roleLevels, keepChance, renewDemand, renew, rankInClub, news, fmtM };
   if (typeof module !== 'undefined' && module.exports) module.exports = FM;
 })(typeof window !== 'undefined' ? window : globalThis);

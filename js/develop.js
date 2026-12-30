@@ -85,6 +85,10 @@
     const games = {}; // скільки матчів зіграв клуб
     for (const f of S.fixtures) if (f.s) { games[f.h] = (games[f.h] || 0) + 1; games[f.a] = (games[f.a] || 0) + 1; }
     const hurt = [];
+    // за десятки сезонів рівень ліг не має втекти: якщо ліга стала сильнішою, ніж була на старті, її гравці ростуть повільніше
+    if (!S.drift || S.week % 8 === 0) S.drift = W.leagueDrift();
+    W.drift = S.drift;
+    const tilt = Object.fromEntries(Object.entries(S.drift).map(([l, d]) => [l, Math.max(0.65, Math.min(1.35, 1 - d * 0.06))]));
     const k = FM.cal ? FM.cal.weekK(S) : 1; // розвиток і травми на тренуваннях — за сезон стільки ж, скільки в старому календарі
     for (const p of W.players.values()) {
       if (p.retired) continue;
@@ -102,7 +106,7 @@
       const apps = (S.ps[p.id] && S.ps[p.id][0]) || 0;
       const share = p.loan && p.loan.aff ? Math.max(0.8, clubGames ? Math.min(1, apps / clubGames) : 0) : clubGames ? Math.min(1, apps / clubGames) : 0.4; // у фарм-клубі — гарантована практика
       let g = Math.max(0, p.pa - p.ca) * growthRate(age) * (0.55 + 0.9 * share) * inten.growth * plan.growth * (0.8 + ((p.h && p.h.pro) || 10) / 50) // професіоналізм
-        * (mine && oo.growthMult ? oo.growthMult(p) : 1) * (restNow ? 0.8 : 1) * k; // тренери й база; відпочинок — легше тренування
+        * (mine ? (oo.growthMult ? oo.growthMult(p) : 1) : p.club ? tilt[W.club(p.club).league] || 1 : 1) * (restNow ? 0.8 : 1) * k; // тренери й база; відпочинок — легше тренування
       if (p.injury) g *= 0.3;
       if (!p.club) g *= 0.5; // без клубу розвиток повільніший
       if (age >= 30) g -= (0.02 + (age - 30) * 0.03) * k;
@@ -144,7 +148,8 @@
     const role = forceRole || R.weighted(Object.keys(NEED), (r) => Math.max(0.3, NEED[r] - (have[r] || 0) + 1));
     const side = role === 'FB' || role === 'W' ? R.pick(['L', 'R']) : null;
     const age = 16 + R.int(2);
-    const lvl = W.clubLevel(clubId);
+    W.drift = W.drift || W.leagueDrift();
+    const lvl = W.clubLevel(clubId) - (W.drift[c.league] || 0); // академії видають гравців звичного для ліги рівня
     const ca = Math.round(Math.max(30, lvl * 0.45 + R.range(-8, 8)));
     let pa = lvl + R.range(-28, 22);
     if (R.chance(0.04)) pa += 25; // рідкісний талант
@@ -177,7 +182,7 @@
     const S = state.season;
     const R = FM.rng(`end-${S.seed}`);
     const year = S.year + 1; // рік нового сезону
-    const report = { retired: [], youth: [], released: [] };
+    const report = { retired: [], left: [], youth: [], released: [] };
     // історія рівня й кар'єри: [сезон, клуб, ігри, голи, передачі, середня оцінка ×10]
     for (const p of W.players.values()) {
       if (p.retired) continue;
@@ -191,13 +196,17 @@
       const age = (W.age(p) ?? 24) + 1;
       let prob = age >= 39 ? 1 : age >= 34 ? (age - 33) * 0.22 : 0;
       if (age >= 32 && p.ca < 90) prob += 0.2;
-      if (!p.club && age >= 31) prob += 0.35;
+      if (!p.club && age >= 31 && (p.idle || 0) >= 10) prob += 0.35; // довго без клубу; щойно вільному — ще шукати команду
       if (p.retiring === S.year) prob = 1; // оголосив наперед (js/drama.js) — прощальний матч уже був
       else if (p.retireNo === S.year) prob = 0; // вирішив грати далі
       if (prob > 0 && R.chance(prob)) {
         report.retired.push(p);
         p.lastClub = p.club || p.lastClub || null;
         if (p.club) W.move(p.id, null);
+        p.retired = S.year;
+        delete p.free;
+      } else if (!p.club && !p.virtual && (p.idle || 0) >= 30 && R.chance((W.age(p) ?? 24) <= 21 && p.pa >= 130 ? 0.3 : p.ca < 115 ? 0.85 : 0.5)) {
+        report.left.push(p); // майже сезон без клубу — полишає професійний футбол
         p.retired = S.year;
         delete p.free;
       }

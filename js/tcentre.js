@@ -61,7 +61,7 @@
         a.done = true;
         me.balance = r2(me.balance - a.bonus);
         if (W.club(a.to)) W.club(a.to).balance = r2(W.club(a.to).balance + a.bonus);
-        news.push(`${p.name} забив ${a.goals} голів — виплачено бонус ${FM.market.fmtM(a.bonus)} клубу ${W.club(a.to) ? W.club(a.to).name : ''}.`);
+        news.push(`${p.name} забив ${FM.count(a.goals, 'goal')} — виплачено бонус ${FM.market.fmtM(a.bonus)} клубу ${W.club(a.to) ? W.club(a.to).name : ''}.`);
       }
     }
     state.addons = (state.addons || []).filter((a) => !a.done);
